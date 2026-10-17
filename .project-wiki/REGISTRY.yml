@@ -1,0 +1,483 @@
+version: 1
+updated: '2026-10-17'
+documents:
+- id: GLOSSARY
+  type: note
+  title: Cinema domain glossary
+  path: GLOSSARY.md
+  status: active
+  tags:
+  - glossary
+  - cinema
+  related:
+  - PRODUCT-BRIEF
+  - DATA-001
+  source_paths:
+  - README.md
+  - src/types.ts
+  confidence: confirmed
+- id: PROJECT
+  type: project
+  title: CineItalia project overview
+  path: PROJECT.md
+  status: active
+  tags:
+  - project
+  - cinema
+  related:
+  - PRODUCT-BRIEF
+  - TECH-ARCHITECTURE
+  - SCAN-20261017
+  source_paths:
+  - README.md
+  confidence: confirmed
+- id: ALERT-20261017-001
+  type: alert
+  title: Refresh response shape mismatch
+  path: alerts/ALERT-20261017-001.md
+  status: open
+  tags:
+  - alert
+  - api
+  - runtime
+  related:
+  - API-001
+  - OQ-001
+  source_paths:
+  - src/App.tsx
+  - server.mjs
+  confidence: confirmed
+- id: ALERT-20261017-002
+  type: alert
+  title: Unverified screening dates and provenance
+  path: alerts/ALERT-20261017-002.md
+  status: open
+  tags:
+  - alert
+  - data
+  - provenance
+  related:
+  - OQ-003
+  - DATA-001
+  source_paths:
+  - scripts/scrape-italia.mjs
+  - src/App.tsx
+  - src/data/italia-palinsesto.json
+  confidence: inferred
+- id: CURRENT-PLAN
+  type: note
+  title: Current design-only plan
+  path: implementation/current-plan.md
+  status: active
+  tags:
+  - implementation
+  - design
+  related:
+  - NFR-001
+  - CON-001
+  - TECH-DESIGN-REVIEW
+  - TECH-TESTING
+  source_paths:
+  - src/App.tsx
+  - src/index.css
+  - index.html
+  - tailwind.config.js
+  - public/favicon.svg
+  - public/manifest.webmanifest
+  confidence: confirmed
+- id: SCAN-20261017
+  type: scan-report
+  title: Initial semantic project scan
+  path: implementation/scans/scan-20261017.md
+  status: active
+  tags:
+  - scan
+  - initialization
+  related:
+  - TECH-ARCHITECTURE
+  - TECH-DESIGN-REVIEW
+  - ALERT-20261017-001
+  - ALERT-20261017-002
+  source_paths:
+  - README.md
+  - package.json
+  - src/App.tsx
+  - src/types.ts
+  - src/index.css
+  - server.mjs
+  - scripts/scrape-italia.mjs
+  confidence: inferred
+- id: CONSTRAINTS
+  type: note
+  title: Product constraints
+  path: requirements/constraints.md
+  status: active
+  tags:
+  - requirements
+  - constraints
+  related:
+  - NFR-001
+  source_paths: &id001 []
+  confidence: confirmed
+- id: CON-001
+  type: constraint
+  title: Visual changes must preserve functional contracts
+  path: requirements/constraints.md#con-001
+  status: active
+  tags:
+  - design
+  - scope
+  - regression
+  related:
+  - NFR-001
+  source_paths: *id001
+  confidence: confirmed
+- id: REQ-TOPIC-20261017-001
+  type: requirements-topic
+  title: README functional scope
+  path: requirements/functional/discovery.md
+  status: active
+  tags:
+  - requirements
+  - functional
+  related:
+  - PRODUCT-BRIEF
+  - TECH-CODEBASE-MAP
+  - API-001
+  source_paths: &id002
+  - README.md
+  confidence: confirmed
+- id: REQ-001
+  type: requirement
+  title: Hierarchical geographic discovery
+  path: requirements/functional/discovery.md#req-001
+  status: active
+  tags:
+  - geography
+  - discovery
+  related:
+  - REQ-003
+  source_paths: *id002
+  confidence: confirmed
+- id: REQ-002
+  type: requirement
+  title: Cultural relevance highlighting
+  path: requirements/functional/discovery.md#req-002
+  status: active
+  tags:
+  - ranking
+  - editorial
+  related:
+  - REQ-003
+  source_paths: *id002
+  confidence: confirmed
+- id: REQ-003
+  type: requirement
+  title: Combinable discovery filters
+  path: requirements/functional/discovery.md#req-003
+  status: active
+  tags:
+  - filtering
+  - discovery
+  related:
+  - REQ-001
+  - REQ-002
+  source_paths: *id002
+  confidence: confirmed
+- id: REQ-004
+  type: requirement
+  title: Desktop and mobile PWA mode
+  path: requirements/functional/discovery.md#req-004
+  status: active
+  tags:
+  - mobile
+  - pwa
+  related:
+  - NFR-001
+  source_paths: *id002
+  confidence: confirmed
+- id: REQ-005
+  type: requirement
+  title: Refresh available through the UI
+  path: requirements/functional/discovery.md#req-005
+  status: active
+  tags:
+  - scraping
+  - api
+  related:
+  - ALERT-20261017-001
+  source_paths: *id002
+  confidence: confirmed
+- id: REQ-TOPIC-20261017-002
+  type: requirements-topic
+  title: Visual quality and change boundaries
+  path: requirements/non-functional/design.md
+  status: active
+  tags:
+  - requirements
+  - non-functional
+  - design
+  related:
+  - CONSTRAINTS
+  - TECH-DESIGN-REVIEW
+  source_paths: &id003 []
+  confidence: confirmed
+- id: NFR-001
+  type: non-functional-requirement
+  title: Research-informed visual quality without behavior change
+  path: requirements/non-functional/design.md#nfr-001
+  status: active
+  tags:
+  - design
+  - scope
+  - research
+  related:
+  - CON-001
+  source_paths: *id003
+  confidence: confirmed
+- id: OPEN-QUESTIONS
+  type: note
+  title: Open questions
+  path: requirements/open-questions.md
+  status: active
+  tags: &id004
+  - requirements
+  - open-questions
+  related:
+  - ALERT-20261017-001
+  - ALERT-20261017-002
+  source_paths: []
+  confidence: inferred
+- id: OQ-001
+  type: open-question
+  title: Intended refresh rehydration contract
+  path: requirements/open-questions.md#oq-001
+  status: open
+  tags: *id004
+  related:
+  - ALERT-20261017-001
+  - API-001
+  source_paths:
+  - src/App.tsx
+  - server.mjs
+  confidence: inferred
+- id: OQ-002
+  type: open-question
+  title: Screen-reader and keyboard acceptance criteria
+  path: requirements/open-questions.md#oq-002
+  status: partially-resolved
+  tags: *id004
+  related:
+  - NFR-001
+  - TECH-DESIGN-REVIEW
+  source_paths:
+  - src/App.tsx
+  confidence: inferred
+- id: OQ-003
+  type: open-question
+  title: Schedule provenance and freshness
+  path: requirements/open-questions.md#oq-003
+  status: open
+  tags: *id004
+  related:
+  - ALERT-20261017-002
+  - DATA-001
+  source_paths:
+  - scripts/scrape-italia.mjs
+  - src/data/italia-palinsesto.json
+  confidence: unknown
+- id: PRODUCT-BRIEF
+  type: note
+  title: Product brief
+  path: requirements/product-brief.md
+  status: active
+  tags:
+  - requirements
+  - product
+  related:
+  - REQ-TOPIC-20261017-001
+  - REQ-TOPIC-20261017-002
+  - CONSTRAINTS
+  source_paths:
+  - README.md
+  confidence: confirmed
+- id: API-001
+  type: api
+  title: Schedule HTTP endpoints
+  path: technical/api/live-endpoints.md
+  status: active
+  tags:
+  - technical
+  - api
+  related:
+  - ALERT-20261017-001
+  - TECH-ARCHITECTURE
+  - REQ-005
+  source_paths:
+  - server.mjs
+  - src/App.tsx
+  - src/types.ts
+  confidence: confirmed
+- id: TECH-ARCHITECTURE
+  type: technical
+  title: Architecture
+  path: technical/architecture.md
+  status: active
+  tags:
+  - technical
+  - architecture
+  related:
+  - MOD-001
+  - MOD-002
+  - API-001
+  - DATA-001
+  source_paths:
+  - src/main.tsx
+  - src/App.tsx
+  - src/types.ts
+  - server.mjs
+  - scripts/scrape-italia.mjs
+  confidence: confirmed
+- id: TECH-CODEBASE-MAP
+  type: technical
+  title: Codebase map
+  path: technical/codebase-map.md
+  status: active
+  tags:
+  - technical
+  - codebase
+  related:
+  - TECH-ARCHITECTURE
+  - MOD-001
+  - MOD-002
+  - API-001
+  - DATA-001
+  source_paths:
+  - README.md
+  - package.json
+  - src/
+  - scripts/
+  - server.mjs
+  confidence: confirmed
+- id: DATA-001
+  type: data
+  title: Programme data model
+  path: technical/data/palinsesto.md
+  status: active
+  tags:
+  - technical
+  - data
+  related:
+  - ALERT-20261017-002
+  - OQ-003
+  source_paths:
+  - src/types.ts
+  - src/App.tsx
+  - src/data/italia-palinsesto.json
+  - src/data/torino-palinsesto.json
+  - scripts/scrape-italia.mjs
+  confidence: inferred
+- id: TECH-DEPLOYMENT
+  type: technical
+  title: Local development and delivery
+  path: technical/deployment.md
+  status: active
+  tags:
+  - technical
+  - deployment
+  related: []
+  source_paths:
+  - README.md
+  - package.json
+  - vite.config.ts
+  - server.mjs
+  - index.html
+  - public/manifest.webmanifest
+  confidence: confirmed
+- id: TECH-DESIGN-REVIEW
+  type: technical
+  title: Editorial UI design review and research directions
+  path: technical/design-review.md
+  status: active
+  tags:
+  - technical
+  - design
+  - audit
+  related:
+  - NFR-001
+  - CON-001
+  - MOD-001
+  - SCAN-20261017
+  source_paths:
+  - src/App.tsx
+  - src/index.css
+  - tailwind.config.js
+  - README.md
+  confidence: inferred
+- id: MOD-002
+  type: module
+  title: Schedule scraper and aggregation
+  path: technical/modules/scraping.md
+  status: active
+  tags:
+  - technical
+  - scraping
+  related:
+  - API-001
+  - DATA-001
+  - ALERT-20261017-002
+  source_paths:
+  - scripts/scrape-italia.mjs
+  - scripts/scrape-torino.mjs
+  - server.mjs
+  confidence: inferred
+- id: MOD-001
+  type: module
+  title: React programme UI
+  path: technical/modules/ui.md
+  status: active
+  tags:
+  - technical
+  - ui
+  related:
+  - NFR-001
+  - TECH-DESIGN-REVIEW
+  - ALERT-20261017-001
+  - TECH-TESTING
+  source_paths:
+  - src/App.tsx
+  - src/main.tsx
+  - src/index.css
+  - tailwind.config.js
+  - index.html
+  - public/manifest.webmanifest
+  - public/favicon.svg
+  confidence: confirmed
+- id: TECH-SECURITY
+  type: technical
+  title: Security
+  path: technical/security.md
+  status: placeholder
+  tags:
+  - technical
+  - security
+  related: []
+  source_paths: []
+  confidence: unknown
+- id: TECH-TESTING
+  type: technical
+  title: Testing
+  path: technical/testing.md
+  status: active
+  tags:
+  - technical
+  - testing
+  related:
+  - NFR-001
+  - OQ-002
+  - CON-001
+  source_paths:
+  - package.json
+  - src/App.tsx
+  - src/index.css
+  confidence: confirmed

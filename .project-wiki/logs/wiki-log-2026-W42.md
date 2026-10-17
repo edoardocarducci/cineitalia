@@ -1,0 +1,23 @@
+# Wiki Log 2026-W42
+
+Period: 2026-10-12 to 2026-10-18 (Monday–Sunday).
+
+## [2026-10-17] scan | WLOG-20261017-001 | Initialize and semantically scan CineItalia
+
+Changed: [GLOSSARY.md](../GLOSSARY.md), [PROJECT.md](../PROJECT.md), [technical/design-review.md](../technical/design-review.md), [technical/security.md](../technical/security.md), [technical/deployment.md](../technical/deployment.md), [technical/testing.md](../technical/testing.md), [technical/codebase-map.md](../technical/codebase-map.md), [technical/architecture.md](../technical/architecture.md), [requirements/open-questions.md](../requirements/open-questions.md), [requirements/constraints.md](../requirements/constraints.md), [requirements/product-brief.md](../requirements/product-brief.md), [implementation/current-plan.md](../implementation/current-plan.md), [alerts/ALERT-20261017-002.md](../alerts/ALERT-20261017-002.md), [alerts/ALERT-20261017-001.md](../alerts/ALERT-20261017-001.md), [implementation/scans/scan-20261017.md](../implementation/scans/scan-20261017.md), [requirements/non-functional/design.md](../requirements/non-functional/design.md), [requirements/functional/discovery.md](../requirements/functional/discovery.md), [technical/modules/scraping.md](../technical/modules/scraping.md), [technical/modules/ui.md](../technical/modules/ui.md), [technical/data/palinsesto.md](../technical/data/palinsesto.md), [technical/api/live-endpoints.md](../technical/api/live-endpoints.md), [INDEX.md](../INDEX.md), [STATUS.md](../STATUS.md), [REGISTRY.yml](../REGISTRY.yml), [traceability/code-map.md](../traceability/code-map.md), [traceability/requirement-map.md](../traceability/requirement-map.md), [requirements/INDEX.md](../requirements/INDEX.md), [requirements/functional/INDEX.md](../requirements/functional/INDEX.md), [requirements/non-functional/INDEX.md](../requirements/non-functional/INDEX.md), [technical/INDEX.md](../technical/INDEX.md), [alerts/INDEX.md](../alerts/INDEX.md), [implementation/INDEX.md](../implementation/INDEX.md), [traceability/INDEX.md](../traceability/INDEX.md), [logs/INDEX.md](../logs/INDEX.md), AGENTS.md, .github/copilot-instructions.md.
+
+Summary: Created the 1.6.1 canonical scaffold (27 directories, 52 files), bootstrapped both always-on instruction files, completed a scoped semantic scan, captured README/user intent and code-observed architecture, filed researched visual-design direction without asserting delivery, and mapped explicit requirements. Other scaffold placeholders remain explicit; no source/build/server/data files were changed. Final deterministic validation: passed with 0 errors, 0 warnings and 0 findings.
+
+Questions: OQ-001, OQ-002 and OQ-003 newly opened after reconciliation of an empty initial question set.
+
+Alerts: ALERT-20261017-001 (pre-existing refresh payload mismatch, high) and ALERT-20261017-002 (unverified generated/inferred screening provenance, high) remain open; no functional remediation attempted.
+
+## [2026-10-17] update | WLOG-20261017-002 | Integrate editorial redesign and final verification
+
+Changed: [design review](../technical/design-review.md), [UI module](../technical/modules/ui.md), [testing](../technical/testing.md), [codebase map](../technical/codebase-map.md), [current plan](../implementation/current-plan.md), [open questions](../requirements/open-questions.md), [status](../STATUS.md), [registry](../REGISTRY.yml), [root index](../INDEX.md), [technical index](../technical/INDEX.md), [implementation index](../implementation/INDEX.md), [code map](../traceability/code-map.md), [requirement map](../traceability/requirement-map.md), [project changelog](../changes/CHANGELOG.md).
+
+Summary: Recorded actual integration of the shared editorial presentation across four tabs, compact geographic/date filtering, native disclosures, phone navigation and film detail. Final integration corrected phone preamble density, active-filter summaries, long-title wrapping and PWA theme consistency. Independent build, separate TypeScript check and 35/35 final browser assertions passed. Source-equality checks preserved application state/filter/sort/persistence/API logic and all data/server/scraper/type/dependency files. Research references remain information-architecture inspiration, not measured replicas; full live-data and assistive-technology validation are excluded.
+
+Questions: OQ-001 and OQ-003 still open; OQ-002 partially resolved by implemented keyboard/label/touch and responsive verification, with formal screen-reader/contrast acceptance still open.
+
+Alerts: ALERT-20261017-001 and ALERT-20261017-002 remain open and unmodified; no live refresh or scraping executed.
