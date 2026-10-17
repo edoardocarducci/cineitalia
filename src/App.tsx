@@ -95,8 +95,15 @@ export function App() {
   const [timeSlot, setTimeSlot] = useState<TimeSlotFilter>('all');
   const [sortBy, setSortBy] = useState<'interest' | 'rating' | 'showtimes' | 'year'>('interest');
 
-  // Modale dettaglio film
+  // Modale dettaglio film e modalità Mobile (?mobile=1 o /mobile)
   const [selectedMovie, setSelectedMovie] = useState<Movie | null>(null);
+  const [isMobileMode, setIsMobileMode] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return (
+      window.location.search.includes('mobile=1') ||
+      window.location.pathname.toLowerCase().startsWith('/mobile')
+    );
+  });
 
   // Preferiti salvati in localStorage (Film e Autori seguiti)
   const [savedMovieIds, setSavedMovieIds] = useState<string[]>(() => {
@@ -441,7 +448,11 @@ export function App() {
   }, [filteredMovies, data.movies]);
 
   return (
-    <div className="min-h-screen bg-[#09090d] text-zinc-100 pb-24">
+    <div
+      className={`min-h-screen bg-[#09090d] text-zinc-100 pb-24 ${
+        isMobileMode ? 'max-w-[460px] mx-auto border-x border-zinc-800/90 shadow-2xl' : ''
+      }`}
+    >
       {/* Top Header & Navigation (Snello, Fisso in alto, senza elementi tagliati) */}
       <header className="sticky top-0 z-30 backdrop-blur-xl bg-[#09090d]/90 border-b border-zinc-800/80">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 py-3 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
@@ -472,6 +483,20 @@ export function App() {
                   >
                     <RefreshCw className={`w-3 h-3 ${isRefreshing ? 'animate-spin' : ''}`} />
                     {isRefreshing ? 'Aggiornamento...' : 'Live Italia'}
+                  </button>
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setIsMobileMode(!isMobileMode);
+                    }}
+                    title="Passa tra la versione PC (Desktop) e la versione Telefono (App Mobile)"
+                    className={`text-[11px] font-semibold px-2.5 py-0.5 rounded-full border transition flex items-center gap-1 ${
+                      isMobileMode
+                        ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
+                        : 'bg-zinc-900 text-zinc-300 border-zinc-700 hover:border-amber-500/50'
+                    }`}
+                  >
+                    <span>{isMobileMode ? '📱 App Telefono' : '💻 Vista PC'}</span>
                   </button>
                 </div>
                 <p className="text-xs text-zinc-400 hidden sm:block">
@@ -1942,7 +1967,11 @@ export function App() {
       )}
 
       {/* Barra di Navigazione Mobile Inferiore */}
-      <nav className="sm:hidden fixed bottom-0 inset-x-0 z-40 bg-[#0d0d14]/95 backdrop-blur-xl border-t border-zinc-800 px-2 py-1.5 flex items-center justify-around">
+      <nav
+        className={`${
+          isMobileMode ? 'flex max-w-[460px] mx-auto' : 'sm:hidden flex'
+        } fixed bottom-0 inset-x-0 z-40 bg-[#0d0d14]/95 backdrop-blur-xl border-t border-zinc-800 px-2 py-1.5 items-center justify-around`}
+      >
         <button
           onClick={() => setActiveTab('discover')}
           className={`flex flex-col items-center py-1 px-3 rounded-xl text-[11px] font-medium ${
