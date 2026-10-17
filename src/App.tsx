@@ -24,9 +24,13 @@ import {
   Sun,
   Sunset,
   Moon,
+  Crown,
+  Landmark,
+  ChevronDown,
+  Check,
 } from 'lucide-react';
 import rawData from './data/italia-palinsesto.json';
-import type { PalinsestoData, Movie, Cinema, Screening } from './types';
+import type { PalinsestoData, Movie, Cinema, Screening, RegionInfo, CityInfo } from './types';
 
 const initialData = rawData as unknown as PalinsestoData;
 
@@ -41,48 +45,16 @@ const DATE_LABELS: Record<string, string> = {
   '2026-10-21': 'Mer 21 Ott',
 };
 
-const TOP_CITIES = [
-  { id: 'all', name: '🇮🇹 Tutta Italia' },
-  { id: 'Torino', name: 'Torino' },
-  { id: 'Milano', name: 'Milano' },
-  { id: 'Roma', name: 'Roma' },
-  { id: 'Bologna', name: 'Bologna' },
-  { id: 'Firenze', name: 'Firenze' },
-  { id: 'Napoli', name: 'Napoli' },
-  { id: 'Genova', name: 'Genova' },
-  { id: 'Palermo', name: 'Palermo' },
-  { id: 'Bari', name: 'Bari' },
-  { id: 'Venezia', name: 'Venezia' },
-  { id: 'Verona', name: 'Verona' },
-  { id: 'Padova', name: 'Padova' },
-  { id: 'Trieste', name: 'Trieste' },
-  { id: 'Brescia', name: 'Brescia' },
-  { id: 'Bergamo', name: 'Bergamo' },
-  { id: 'Parma', name: 'Parma' },
-  { id: 'Modena', name: 'Modena' },
-  { id: 'Reggio Emilia', name: 'Reggio Emilia' },
-  { id: 'Perugia', name: 'Perugia' },
-  { id: 'Ancona', name: 'Ancona' },
-  { id: 'Catania', name: 'Catania' },
-  { id: 'Messina', name: 'Messina' },
-  { id: 'Cagliari', name: 'Cagliari' },
-  { id: 'Trento', name: 'Trento' },
-  { id: 'Bolzano', name: 'Bolzano' },
-  { id: 'Taranto', name: 'Taranto' },
-  { id: 'Livorno', name: 'Livorno' },
-  { id: 'Pisa', name: 'Pisa' },
-  { id: 'Ferrara', name: 'Ferrara' },
-  { id: 'Rimini', name: 'Rimini' },
-  { id: 'Salerno', name: 'Salerno' },
-  { id: 'Lecce', name: 'Lecce' },
-];
-
 export function App() {
   const [data, setData] = useState<PalinsestoData>(initialData);
   const [activeTab, setActiveTab] = useState<ActiveTab>('discover');
 
-  // Filtro Città
+  // Filtri Geografici: Gerarchia Regione -> Città
+  const [selectedRegion, setSelectedRegion] = useState<string>('all');
   const [selectedCity, setSelectedCity] = useState<string>('all');
+
+  // Ricerca specifica per cinema nel tab Sale
+  const [cinemaSearchQuery, setCinemaSearchQuery] = useState('');
 
   // Filtri principali
   const [searchQuery, setSearchQuery] = useState('');
@@ -134,38 +106,56 @@ export function App() {
     return map;
   }, [data.cinemas]);
 
-  // Lista città attive con conteggi
-  const availableCities = useMemo(() => {
-    return data.cities || [];
-  }, [data.cities]);
+  // Regioni attive
+  const availableRegions = useMemo(() => {
+    return data.regions || [];
+  }, [data.regions]);
 
-  // Cinema disponibili per la città selezionata
-  const availableCinemas = useMemo(() => {
-    if (selectedCity === 'all') return data.cinemas;
-    return data.cinemas.filter(
-      (c) => c.city.toLowerCase() === selectedCity.toLowerCase() || c.citySlug === selectedCity.toLowerCase()
+  // Città disponibili per la regione selezionata (filtrate gerarchicamente)
+  const availableCitiesForRegion = useMemo(() => {
+    if (!data.cities) return [];
+    if (selectedRegion === 'all') return data.cities;
+    return data.cities.filter(
+      (c) => c.region.toLowerCase() === selectedRegion.toLowerCase()
     );
-  }, [data.cinemas, selectedCity]);
+  }, [data.cities, selectedRegion]);
+
+  // Cinema disponibili per la regione e città selezionata
+  const availableCinemas = useMemo(() => {
+    return data.cinemas.filter((c) => {
+      const matchRegion = selectedRegion === 'all' || c.region.toLowerCase() === selectedRegion.toLowerCase();
+      const matchCity = selectedCity === 'all' || c.city.toLowerCase() === selectedCity.toLowerCase() || c.citySlug === selectedCity.toLowerCase();
+      return matchRegion && matchCity;
+    });
+  }, [data.cinemas, selectedRegion, selectedCity]);
 
   // Date disponibili
   const availableDates = useMemo(() => {
     const dates = new Set<string>();
     data.movies.forEach((m) =>
       m.screenings.forEach((s) => {
-        if (selectedCity === 'all' || s.city.toLowerCase() === selectedCity.toLowerCase()) {
+        const cinema = cinemaMap.get(s.cinemaId);
+        const matchRegion = selectedRegion === 'all' || (s.region || cinema?.region || '').toLowerCase() === selectedRegion.toLowerCase();
+        const matchCity = selectedCity === 'all' || s.city.toLowerCase() === selectedCity.toLowerCase();
+        if (matchRegion && matchCity) {
           dates.add(s.date);
         }
       })
     );
     return Array.from(dates).sort();
-  }, [data.movies, selectedCity]);
+  }, [data.movies, selectedRegion, selectedCity, cinemaMap]);
 
   // Categorie disponibili
   const availableCategories = useMemo(() => {
     const counts = new Map<string, number>();
     data.movies.forEach((m) => {
-      const matchCity = selectedCity === 'all' || m.cities.some((c) => c.toLowerCase() === selectedCity.toLowerCase());
-      if (matchCity) {
+      const matchGeo = m.screenings.some((s) => {
+        const cinema = cinemaMap.get(s.cinemaId);
+        const matchRegion = selectedRegion === 'all' || (s.region || cinema?.region || '').toLowerCase() === selectedRegion.toLowerCase();
+        const matchCity = selectedCity === 'all' || s.city.toLowerCase() === selectedCity.toLowerCase();
+        return matchRegion && matchCity;
+      });
+      if (matchGeo) {
         [...m.categories, ...m.genres].forEach((cat) => {
           counts.set(cat, (counts.get(cat) || 0) + 1);
         });
@@ -174,14 +164,19 @@ export function App() {
     return Array.from(counts.entries())
       .sort((a, b) => b[1] - a[1])
       .map(([name, count]) => ({ name, count }));
-  }, [data.movies, selectedCity]);
+  }, [data.movies, selectedRegion, selectedCity, cinemaMap]);
 
   // Registi / Autori disponibili
   const availableDirectors = useMemo(() => {
     const map = new Map<string, { name: string; movies: Movie[]; topScore: number }>();
     data.movies.forEach((m) => {
-      const matchCity = selectedCity === 'all' || m.cities.some((c) => c.toLowerCase() === selectedCity.toLowerCase());
-      if (matchCity) {
+      const matchGeo = m.screenings.some((s) => {
+        const cinema = cinemaMap.get(s.cinemaId);
+        const matchRegion = selectedRegion === 'all' || (s.region || cinema?.region || '').toLowerCase() === selectedRegion.toLowerCase();
+        const matchCity = selectedCity === 'all' || s.city.toLowerCase() === selectedCity.toLowerCase();
+        return matchRegion && matchCity;
+      });
+      if (matchGeo) {
         const directors = m.director.split(',').map((d) => d.trim()).filter(Boolean);
         directors.forEach((d) => {
           if (!map.has(d)) {
@@ -194,7 +189,7 @@ export function App() {
       }
     });
     return Array.from(map.values()).sort((a, b) => b.topScore - a.topScore || b.movies.length - a.movies.length);
-  }, [data.movies, selectedCity]);
+  }, [data.movies, selectedRegion, selectedCity, cinemaMap]);
 
   // Quartieri / Zone della città selezionata
   const availableNeighborhoods = useMemo(() => {
@@ -219,6 +214,11 @@ export function App() {
       .map((movie) => {
         // Filtra gli spettacoli
         const matchingScreenings = movie.screenings.filter((s) => {
+          if (selectedRegion !== 'all') {
+            const cinema = cinemaMap.get(s.cinemaId);
+            const screeningRegion = s.region || cinema?.region || '';
+            if (screeningRegion.toLowerCase() !== selectedRegion.toLowerCase()) return false;
+          }
           if (selectedCity !== 'all' && s.city.toLowerCase() !== selectedCity.toLowerCase()) return false;
           if (selectedDate !== 'all' && s.date !== selectedDate) return false;
           if (selectedCinema !== 'all' && s.cinemaId !== selectedCinema) return false;
@@ -310,6 +310,7 @@ export function App() {
 
   const resetAllFilters = () => {
     setSearchQuery('');
+    setSelectedRegion('all');
     setSelectedCity('all');
     setSelectedDate('all');
     setSelectedCategory('all');
@@ -324,6 +325,7 @@ export function App() {
   };
 
   const activeFiltersCount = [
+    selectedRegion !== 'all',
     selectedCity !== 'all',
     selectedDate !== 'all',
     selectedCategory !== 'all',
@@ -481,35 +483,131 @@ export function App() {
           </div>
         </div>
 
-        {/* Barra di Selezione Città (Multi-City Switcher Nazionale) */}
-        <div className="bg-[#0e0e16] border-t border-zinc-800/80 px-4 sm:px-6 py-2.5">
+        {/* Barra Geografica Avanzata: 1. REGIONE -> 2. CITTÀ & CAPOLUOGHI */}
+        <div className="bg-[#0e0e16] border-t border-zinc-800/80 px-4 sm:px-6 py-2.5 space-y-2">
+          {/* Livello 1: Selezione Regione (Tutte le 20 Regioni d'Italia) */}
           <div className="max-w-7xl mx-auto flex items-center gap-2 overflow-x-auto no-scrollbar pr-6">
-            <span className="text-xs font-bold uppercase tracking-wider text-zinc-400 flex items-center gap-1.5 mr-1 flex-shrink-0">
+            <span className="text-xs font-bold uppercase tracking-wider text-amber-400 flex items-center gap-1.5 mr-1 flex-shrink-0">
               <Globe className="w-3.5 h-3.5 text-amber-400" />
-              Città:
+              Regione:
             </span>
 
-            {TOP_CITIES.map((c) => {
-              const isSelected = selectedCity === c.id;
+            <button
+              onClick={() => {
+                setSelectedRegion('all');
+                setSelectedCity('all');
+                setSelectedCinema('all');
+                setSelectedNeighborhood('all');
+              }}
+              className={`px-3 py-1 rounded-xl text-xs font-bold flex-shrink-0 transition border flex items-center gap-1.5 ${
+                selectedRegion === 'all'
+                  ? 'bg-amber-500 text-zinc-950 border-amber-400 shadow-sm'
+                  : 'bg-zinc-900/90 text-zinc-300 hover:bg-zinc-800 border-zinc-800'
+              }`}
+            >
+              <span>🇮🇹 Tutta Italia</span>
+              <span
+                className={`text-[10px] px-1.5 py-0.5 rounded-full ${
+                  selectedRegion === 'all' ? 'bg-zinc-950/20 text-zinc-950 font-bold' : 'bg-zinc-800 text-zinc-400'
+                }`}
+              >
+                {data.cinemas.length}
+              </span>
+            </button>
+
+            {availableRegions.map((reg) => {
+              const isSelected = selectedRegion.toLowerCase() === reg.name.toLowerCase();
               return (
                 <button
-                  key={c.id}
+                  key={reg.id}
                   onClick={() => {
-                    setSelectedCity(c.id);
+                    setSelectedRegion(reg.name);
+                    setSelectedCity('all');
                     setSelectedCinema('all');
                     setSelectedNeighborhood('all');
                   }}
-                  className={`px-3 py-1 rounded-xl text-xs font-semibold flex-shrink-0 transition border ${
+                  className={`px-3 py-1 rounded-xl text-xs font-semibold flex-shrink-0 transition border flex items-center gap-1.5 ${
                     isSelected
-                      ? 'bg-amber-500 text-zinc-950 border-amber-400 shadow-sm'
+                      ? 'bg-amber-500 text-zinc-950 border-amber-400 shadow-sm font-bold'
                       : 'bg-zinc-900/80 text-zinc-300 hover:bg-zinc-800 border-zinc-800'
                   }`}
                 >
-                  {c.name}
+                  <span>{reg.name}</span>
+                  <span
+                    className={`text-[10px] px-1.5 py-0.5 rounded-full ${
+                      isSelected ? 'bg-zinc-950/20 text-zinc-950 font-bold' : 'bg-zinc-800 text-zinc-400'
+                    }`}
+                  >
+                    {reg.cinemaCount}
+                  </span>
                 </button>
               );
             })}
-            <div className="w-6 flex-shrink-0" />
+            <div className="w-8 flex-shrink-0" />
+          </div>
+
+          {/* Livello 2: Selezione Città e Capoluoghi (dinamici per la Regione scelta) */}
+          <div className="max-w-7xl mx-auto flex items-center gap-2 overflow-x-auto no-scrollbar pr-6 pt-1 border-t border-zinc-800/40">
+            <span className="text-xs font-bold uppercase tracking-wider text-zinc-400 flex items-center gap-1.5 mr-1 flex-shrink-0">
+              <MapPin className="w-3.5 h-3.5 text-zinc-400" />
+              {selectedRegion === 'all' ? 'Città & Capoluoghi:' : `Città in ${selectedRegion}:`}
+            </span>
+
+            <button
+              onClick={() => {
+                setSelectedCity('all');
+                setSelectedCinema('all');
+                setSelectedNeighborhood('all');
+              }}
+              className={`px-2.5 py-1 rounded-lg text-xs font-medium flex-shrink-0 transition border ${
+                selectedCity === 'all'
+                  ? 'bg-zinc-200 text-zinc-950 font-bold shadow-sm'
+                  : 'bg-zinc-900/80 text-zinc-400 hover:bg-zinc-800 border-zinc-800'
+              }`}
+            >
+              {selectedRegion === 'all'
+                ? `Tutti i Comuni (${availableCitiesForRegion.length})`
+                : `Tutte le città (${availableCitiesForRegion.length})`}
+            </button>
+
+            {availableCitiesForRegion.map((city) => {
+              const isSelected = selectedCity.toLowerCase() === city.name.toLowerCase();
+              return (
+                <button
+                  key={city.name}
+                  onClick={() => {
+                    setSelectedCity(city.name);
+                    setSelectedCinema('all');
+                    setSelectedNeighborhood('all');
+                  }}
+                  className={`px-2.5 py-1 rounded-lg text-xs font-medium flex-shrink-0 transition border flex items-center gap-1.5 ${
+                    isSelected
+                      ? 'bg-amber-500 text-zinc-950 border-amber-400 font-bold shadow-sm'
+                      : 'bg-zinc-900/60 text-zinc-300 hover:bg-zinc-800 border-zinc-800'
+                  }`}
+                  title={`${city.name} (${city.region}) - ${city.cinemaCount} cinema, ${city.screeningCount} spettacoli`}
+                >
+                  {city.isRegionalCapital ? (
+                    <span title="Capoluogo di Regione" className="flex items-center">
+                      <Crown className={`w-3 h-3 ${isSelected ? 'text-zinc-950' : 'text-amber-400'} flex-shrink-0`} />
+                    </span>
+                  ) : city.isProvincialCapital ? (
+                    <span title="Capoluogo di Provincia" className="flex items-center">
+                      <Landmark className={`w-3 h-3 ${isSelected ? 'text-zinc-950' : 'text-zinc-400'} flex-shrink-0`} />
+                    </span>
+                  ) : null}
+                  <span>{city.name}</span>
+                  <span
+                    className={`text-[9px] px-1 py-0.2 rounded ${
+                      isSelected ? 'bg-zinc-950/20 text-zinc-950 font-bold' : 'bg-zinc-800/80 text-zinc-400'
+                    }`}
+                  >
+                    {city.cinemaCount}
+                  </span>
+                </button>
+              );
+            })}
+            <div className="w-8 flex-shrink-0" />
           </div>
         </div>
       </header>
@@ -746,12 +844,36 @@ export function App() {
                 </button>
               </div>
 
-              {/* Riga 3: Dropdowns (Città, Autore, Categoria, Cinema, Ordinamento) */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 pt-3">
-                {/* Selettore Città */}
+              {/* Riga 3: Dropdowns (Regione, Città, Autore, Categoria, Cinema, Ordinamento) */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 pt-3">
+                {/* Selettore Regione */}
+                <div>
+                  <label className="block text-[11px] uppercase tracking-wider text-amber-400 font-semibold mb-1">
+                    🌐 Regione
+                  </label>
+                  <select
+                    value={selectedRegion}
+                    onChange={(e) => {
+                      setSelectedRegion(e.target.value);
+                      setSelectedCity('all');
+                      setSelectedCinema('all');
+                      setSelectedNeighborhood('all');
+                    }}
+                    className="w-full bg-zinc-900 border border-zinc-800 rounded-xl px-3 py-2 text-xs text-amber-300 font-semibold focus:outline-none focus:border-amber-500"
+                  >
+                    <option value="all">🇮🇹 Tutte le Regioni ({data.cinemas.length} sale)</option>
+                    {availableRegions.map((r) => (
+                      <option key={r.id} value={r.name}>
+                        {r.name} ({r.cinemaCount} sale)
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {/* Selettore Città / Comune */}
                 <div>
                   <label className="block text-[11px] uppercase tracking-wider text-zinc-400 font-semibold mb-1">
-                    📍 Città / Ambito
+                    📍 Città / Comune
                   </label>
                   <select
                     value={selectedCity}
@@ -760,12 +882,17 @@ export function App() {
                       setSelectedCinema('all');
                       setSelectedNeighborhood('all');
                     }}
-                    className="w-full bg-zinc-900 border border-zinc-800 rounded-xl px-3 py-2 text-xs text-amber-300 font-semibold focus:outline-none focus:border-amber-500"
+                    className="w-full bg-zinc-900 border border-zinc-800 rounded-xl px-3 py-2 text-xs text-zinc-100 font-medium focus:outline-none focus:border-amber-500"
                   >
-                    <option value="all">🇮🇹 Tutta Italia (32 città, {data.cinemas.length} cinema)</option>
-                    {TOP_CITIES.filter((c) => c.id !== 'all').map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.name}
+                    <option value="all">
+                      {selectedRegion === 'all'
+                        ? `Tutti i Comuni (${availableCitiesForRegion.length})`
+                        : `Tutte le città (${availableCitiesForRegion.length})`}
+                    </option>
+                    {availableCitiesForRegion.map((c) => (
+                      <option key={c.name} value={c.name}>
+                        {c.isRegionalCapital ? '👑 ' : c.isProvincialCapital ? '🏛️ ' : ''}
+                        {c.name} ({c.cinemaCount} sale)
                       </option>
                     ))}
                   </select>
@@ -1207,86 +1334,209 @@ export function App() {
         {/* TAB 3: SALE CINEMATOGRAFICHE IN ITALIA */}
         {activeTab === 'cinemas' && (
           <section>
-            <div className="mb-6 space-y-3">
-              <div className="flex items-center justify-between flex-wrap gap-2">
+            <div className="mb-6 space-y-4">
+              <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
                 <div>
-                  <h2 className="text-2xl font-serif font-bold text-white">
+                  <h2 className="text-2xl font-serif font-bold text-white flex items-center gap-2">
+                    <Building2 className="w-6 h-6 text-amber-400" />
                     Sale Cinematografiche ({availableCinemas.length})
                   </h2>
                   <p className="text-sm text-zinc-400 mt-1">
-                    Cineteche, sale d&apos;essai, cineforum e multisala in tutta Italia ({data.cinemas.length} sale in 32 città).
+                    Cineteche, sale d&apos;essai, cineforum e multisala in tutta Italia ({data.cinemas.length} sale in 20 regioni e {data.cities.length} comuni).
                   </p>
+                </div>
+
+                {/* Campo Ricerca Sala */}
+                <div className="relative w-full md:w-80">
+                  <Search className="w-4 h-4 text-zinc-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={cinemaSearchQuery}
+                    onChange={(e) => setCinemaSearchQuery(e.target.value)}
+                    placeholder="Cerca per nome, città, provincia, circuito..."
+                    className="w-full pl-10 pr-8 py-2 bg-zinc-900 border border-zinc-800 focus:border-amber-500 rounded-xl text-xs text-zinc-100 placeholder-zinc-500 focus:outline-none transition"
+                  />
+                  {cinemaSearchQuery && (
+                    <button
+                      onClick={() => setCinemaSearchQuery('')}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-white"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
                 </div>
               </div>
 
-              {/* Quick City Filter */}
-              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-1 pr-6">
-                {TOP_CITIES.map((c) => (
+              {/* Filtro Rapido Regione per le Sale */}
+              <div className="space-y-2 pt-2 border-t border-zinc-800/80">
+                <div className="flex items-center gap-2 overflow-x-auto no-scrollbar py-1 pr-6">
+                  <span className="text-xs font-bold uppercase tracking-wider text-amber-400 flex items-center gap-1.5 mr-1 flex-shrink-0">
+                    <Globe className="w-3.5 h-3.5 text-amber-400" />
+                    Regione:
+                  </span>
                   <button
-                    key={c.id}
-                    onClick={() => setSelectedCity(c.id)}
-                    className={`px-3 py-1 rounded-xl text-xs font-semibold flex-shrink-0 border transition ${
-                      selectedCity === c.id
-                        ? 'bg-amber-500 text-zinc-950 border-amber-400 font-bold shadow-sm'
+                    onClick={() => {
+                      setSelectedRegion('all');
+                      setSelectedCity('all');
+                    }}
+                    className={`px-3 py-1 rounded-xl text-xs font-bold flex-shrink-0 transition border ${
+                      selectedRegion === 'all'
+                        ? 'bg-amber-500 text-zinc-950 border-amber-400 shadow-sm'
                         : 'bg-zinc-900 text-zinc-300 border-zinc-800 hover:border-zinc-700'
                     }`}
                   >
-                    {c.name}
+                    🇮🇹 Tutte ({data.cinemas.length})
                   </button>
-                ))}
-                <div className="w-6 flex-shrink-0" />
+                  {availableRegions.map((reg) => {
+                    const isSelected = selectedRegion.toLowerCase() === reg.name.toLowerCase();
+                    return (
+                      <button
+                        key={reg.id}
+                        onClick={() => {
+                          setSelectedRegion(reg.name);
+                          setSelectedCity('all');
+                        }}
+                        className={`px-3 py-1 rounded-xl text-xs font-semibold flex-shrink-0 transition border flex items-center gap-1.5 ${
+                          isSelected
+                            ? 'bg-amber-500 text-zinc-950 border-amber-400 shadow-sm font-bold'
+                            : 'bg-zinc-900 text-zinc-300 border-zinc-800 hover:border-zinc-700'
+                        }`}
+                      >
+                        <span>{reg.name}</span>
+                        <span
+                          className={`text-[9px] px-1 rounded ${
+                            isSelected ? 'bg-zinc-950/20 text-zinc-950' : 'bg-zinc-800 text-zinc-400'
+                          }`}
+                        >
+                          {reg.cinemaCount}
+                        </span>
+                      </button>
+                    );
+                  })}
+                  <div className="w-6 flex-shrink-0" />
+                </div>
+
+                {/* Filtro Rapido Città della Regione */}
+                <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-1 pr-6 border-t border-zinc-800/40">
+                  <span className="text-xs font-bold uppercase tracking-wider text-zinc-400 flex items-center gap-1.5 mr-1 flex-shrink-0">
+                    <MapPin className="w-3.5 h-3.5 text-zinc-400" />
+                    Città:
+                  </span>
+                  <button
+                    onClick={() => setSelectedCity('all')}
+                    className={`px-2.5 py-1 rounded-lg text-xs font-medium flex-shrink-0 transition border ${
+                      selectedCity === 'all'
+                        ? 'bg-zinc-200 text-zinc-950 font-bold shadow-sm'
+                        : 'bg-zinc-900/80 text-zinc-400 hover:bg-zinc-800 border-zinc-800'
+                    }`}
+                  >
+                    Tutti i comuni ({availableCitiesForRegion.length})
+                  </button>
+                  {availableCitiesForRegion.map((city) => {
+                    const isSelected = selectedCity.toLowerCase() === city.name.toLowerCase();
+                    return (
+                      <button
+                        key={city.name}
+                        onClick={() => setSelectedCity(city.name)}
+                        className={`px-2.5 py-1 rounded-lg text-xs font-medium flex-shrink-0 transition border flex items-center gap-1.5 ${
+                          isSelected
+                            ? 'bg-amber-500 text-zinc-950 border-amber-400 font-bold shadow-sm'
+                            : 'bg-zinc-900/60 text-zinc-300 hover:bg-zinc-800 border-zinc-800'
+                        }`}
+                      >
+                        {city.isRegionalCapital ? (
+                          <Crown className={`w-3 h-3 ${isSelected ? 'text-zinc-950' : 'text-amber-400'}`} />
+                        ) : city.isProvincialCapital ? (
+                          <Landmark className={`w-3 h-3 ${isSelected ? 'text-zinc-950' : 'text-zinc-400'}`} />
+                        ) : null}
+                        <span>{city.name}</span>
+                        <span
+                          className={`text-[9px] px-1 rounded ${
+                            isSelected ? 'bg-zinc-950/20 text-zinc-950 font-bold' : 'bg-zinc-800 text-zinc-400'
+                          }`}
+                        >
+                          {city.cinemaCount}
+                        </span>
+                      </button>
+                    );
+                  })}
+                  <div className="w-6 flex-shrink-0" />
+                </div>
               </div>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-              {availableCinemas.map((cinema) => {
-                const moviesInCinema = data.movies.filter((m) =>
-                  m.screenings.some((s) => s.cinemaId === cinema.id)
-                );
-                return (
-                  <div
-                    key={cinema.id}
-                    className="bg-[#12121a] border border-zinc-800 rounded-2xl p-5 flex flex-col justify-between"
-                  >
-                    <div>
-                      <div className="flex items-center justify-between gap-2 mb-2">
-                        <span
-                          className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md ${
-                            cinema.isEssai
-                              ? 'bg-amber-500/15 text-amber-300 border border-amber-500/30'
-                              : 'bg-zinc-800 text-zinc-400'
-                          }`}
-                        >
-                          {cinema.isEssai ? "Sala d'Essai / Cultura" : 'Multisala'}
-                        </span>
-                        <span className="text-xs text-amber-400 font-bold">{cinema.city}</span>
-                      </div>
-
-                      <h3 className="text-lg font-bold text-white">{cinema.name}</h3>
-                      <p className="text-xs text-zinc-400 mt-0.5">{cinema.address}</p>
-                      <p className="text-xs text-zinc-500 mt-1">
-                        {cinema.neighborhood} • {cinema.circuit}
-                      </p>
-
-                      {moviesInCinema.length > 0 && (
-                        <div className="mt-4 pt-3 border-t border-zinc-800/80">
-                          <p className="text-xs font-semibold text-zinc-300 mb-2">
-                            In programmazione ({moviesInCinema.length} film):
-                          </p>
-                          <div className="flex flex-wrap gap-1.5">
-                            {moviesInCinema.slice(0, 4).map((m) => (
-                              <button
-                                key={m.id}
-                                onClick={() => setSelectedMovie(m)}
-                                className="text-[11px] bg-zinc-900 hover:bg-zinc-800 text-zinc-200 px-2 py-1 rounded-lg border border-zinc-800 truncate max-w-full"
-                              >
-                                {m.title}
-                              </button>
-                            ))}
+              {availableCinemas
+                .filter((cinema) => {
+                  if (!cinemaSearchQuery.trim()) return true;
+                  const q = cinemaSearchQuery.toLowerCase().trim();
+                  const hay = `${cinema.name} ${cinema.city} ${cinema.province || ''} ${cinema.region} ${cinema.neighborhood} ${cinema.circuit} ${cinema.address}`.toLowerCase();
+                  return hay.includes(q);
+                })
+                .map((cinema) => {
+                  const moviesInCinema = data.movies.filter((m) =>
+                    m.screenings.some((s) => s.cinemaId === cinema.id)
+                  );
+                  return (
+                    <div
+                      key={cinema.id}
+                      className="bg-[#12121a] border border-zinc-800 hover:border-zinc-700 rounded-2xl p-5 flex flex-col justify-between transition shadow-md"
+                    >
+                      <div>
+                        <div className="flex items-center justify-between gap-2 mb-2 flex-wrap">
+                          <div className="flex items-center gap-1.5">
+                            <span
+                              className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md ${
+                                cinema.isEssai
+                                  ? 'bg-amber-500/15 text-amber-300 border border-amber-500/30'
+                                  : 'bg-zinc-800 text-zinc-400'
+                              }`}
+                            >
+                              {cinema.isEssai ? "Sala d'Essai / Cultura" : 'Multisala'}
+                            </span>
+                            {cinema.isRegionalCapital && (
+                              <span className="flex items-center gap-1 text-[10px] font-semibold text-amber-300 bg-amber-500/10 px-2 py-0.5 rounded border border-amber-500/20">
+                                <Crown className="w-2.5 h-2.5 text-amber-400" />
+                                Capoluogo Reg.
+                              </span>
+                            )}
+                            {cinema.isProvincialCapital && !cinema.isRegionalCapital && (
+                              <span className="flex items-center gap-1 text-[10px] font-semibold text-zinc-300 bg-zinc-800/80 px-2 py-0.5 rounded border border-zinc-700/60">
+                                <Landmark className="w-2.5 h-2.5 text-zinc-400" />
+                                Prov.
+                              </span>
+                            )}
                           </div>
+                          <span className="text-xs text-amber-400 font-bold">
+                            {cinema.city} {cinema.province ? `(${cinema.province})` : ''} • {cinema.region}
+                          </span>
                         </div>
-                      )}
-                    </div>
+
+                        <h3 className="text-lg font-bold text-white">{cinema.name}</h3>
+                        <p className="text-xs text-zinc-400 mt-0.5">{cinema.address}</p>
+                        <p className="text-xs text-zinc-500 mt-1">
+                          {cinema.neighborhood} • {cinema.circuit}
+                        </p>
+
+                        {moviesInCinema.length > 0 && (
+                          <div className="mt-4 pt-3 border-t border-zinc-800/80">
+                            <p className="text-xs font-semibold text-zinc-300 mb-2">
+                              In programmazione ({moviesInCinema.length} film):
+                            </p>
+                            <div className="flex flex-wrap gap-1.5">
+                              {moviesInCinema.slice(0, 4).map((m) => (
+                                <button
+                                  key={m.id}
+                                  onClick={() => setSelectedMovie(m)}
+                                  className="text-[11px] bg-zinc-900 hover:bg-zinc-800 text-zinc-200 px-2 py-1 rounded-lg border border-zinc-800 truncate max-w-full"
+                                >
+                                  {m.title}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                      </div>
 
                     <div className="mt-4 pt-3 border-t border-zinc-800/80 flex items-center justify-between gap-2">
                       <button

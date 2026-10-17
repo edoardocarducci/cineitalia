@@ -5,6 +5,9 @@ export interface Cinema {
   city: string;
   citySlug: string;
   region: string;
+  province?: string;
+  isRegionalCapital?: boolean;
+  isProvincialCapital?: boolean;
   neighborhood: string;
   address: string;
   lat: number;
@@ -19,6 +22,7 @@ export interface Screening {
   cinemaId: string;
   cinemaName?: string;
   city: string;
+  region?: string;
   date: string;
   time: string;
   hall: string;
@@ -56,6 +60,18 @@ export interface CityInfo {
   id: string;
   name: string;
   region: string;
+  province?: string;
+  isRegionalCapital?: boolean;
+  isProvincialCapital?: boolean;
+  cinemaCount: number;
+  movieCount: number;
+  screeningCount: number;
+}
+
+export interface RegionInfo {
+  id: string;
+  name: string;
+  macroarea: 'Nord-Ovest' | 'Nord-Est' | 'Centro' | 'Sud' | 'Isole';
   cinemaCount: number;
   movieCount: number;
   screeningCount: number;
@@ -63,15 +79,17 @@ export interface CityInfo {
 
 export interface PalinsestoData {
   scope: string;
-  updatedAt: string;
+  lastUpdated?: string;
+  updatedAt?: string;
   stats: {
     totalCities: number;
+    totalCinemas: number;
     totalMovies: number;
     totalScreenings: number;
-    totalCinemas: number;
     totalDirectors: number;
     voMoviesCount: number;
   };
+  regions: RegionInfo[];
   cities: CityInfo[];
   cinemas: Cinema[];
   movies: Movie[];
