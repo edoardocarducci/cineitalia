@@ -1,0 +1,20 @@
+{
+  "name": "CineItalia — Palinsesto & Cinema d'Autore in Tutta Italia",
+  "short_name": "CineItalia",
+  "description": "Esplora tutta la programmazione dei cinema in Italia filtrata per città, autore, categoria, lingua originale (V.O.S.), rassegne e festival.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#09090d",
+  "theme_color": "#f59e0b",
+  "orientation": "portrait-primary",
+  "lang": "it",
+  "categories": ["entertainment", "culture", "lifestyle"],
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
