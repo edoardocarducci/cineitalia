@@ -21,6 +21,9 @@ import {
   RefreshCw,
   Building2,
   Globe,
+  Sun,
+  Sunset,
+  Moon,
 } from 'lucide-react';
 import rawData from './data/italia-palinsesto.json';
 import type { PalinsestoData, Movie, Cinema, Screening } from './types';
@@ -50,6 +53,28 @@ const TOP_CITIES = [
   { id: 'Palermo', name: 'Palermo' },
   { id: 'Bari', name: 'Bari' },
   { id: 'Venezia', name: 'Venezia' },
+  { id: 'Verona', name: 'Verona' },
+  { id: 'Padova', name: 'Padova' },
+  { id: 'Trieste', name: 'Trieste' },
+  { id: 'Brescia', name: 'Brescia' },
+  { id: 'Bergamo', name: 'Bergamo' },
+  { id: 'Parma', name: 'Parma' },
+  { id: 'Modena', name: 'Modena' },
+  { id: 'Reggio Emilia', name: 'Reggio Emilia' },
+  { id: 'Perugia', name: 'Perugia' },
+  { id: 'Ancona', name: 'Ancona' },
+  { id: 'Catania', name: 'Catania' },
+  { id: 'Messina', name: 'Messina' },
+  { id: 'Cagliari', name: 'Cagliari' },
+  { id: 'Trento', name: 'Trento' },
+  { id: 'Bolzano', name: 'Bolzano' },
+  { id: 'Taranto', name: 'Taranto' },
+  { id: 'Livorno', name: 'Livorno' },
+  { id: 'Pisa', name: 'Pisa' },
+  { id: 'Ferrara', name: 'Ferrara' },
+  { id: 'Rimini', name: 'Rimini' },
+  { id: 'Salerno', name: 'Salerno' },
+  { id: 'Lecce', name: 'Lecce' },
 ];
 
 export function App() {
@@ -458,7 +483,7 @@ export function App() {
 
         {/* Barra di Selezione Città (Multi-City Switcher Nazionale) */}
         <div className="bg-[#0e0e16] border-t border-zinc-800/80 px-4 sm:px-6 py-2.5">
-          <div className="max-w-7xl mx-auto flex items-center gap-2 overflow-x-auto no-scrollbar">
+          <div className="max-w-7xl mx-auto flex items-center gap-2 overflow-x-auto no-scrollbar pr-6">
             <span className="text-xs font-bold uppercase tracking-wider text-zinc-400 flex items-center gap-1.5 mr-1 flex-shrink-0">
               <Globe className="w-3.5 h-3.5 text-amber-400" />
               Città:
@@ -484,6 +509,7 @@ export function App() {
                 </button>
               );
             })}
+            <div className="w-6 flex-shrink-0" />
           </div>
         </div>
       </header>
@@ -571,60 +597,97 @@ export function App() {
 
             {/* Pannello Filtri Intelligenti */}
             <section className="bg-[#12121a] border border-zinc-800/90 rounded-2xl p-4 mb-6 shadow-xl">
-              {/* Riga 1: Giorni della settimana e fascia oraria */}
-              <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-3 border-b border-zinc-800/80">
-                <span className="text-xs font-semibold uppercase tracking-wider text-zinc-400 flex items-center gap-1.5 mr-1 flex-shrink-0">
-                  <Calendar className="w-3.5 h-3.5 text-amber-400" />
-                  Quando:
-                </span>
-                <button
-                  onClick={() => setSelectedDate('all')}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-medium flex-shrink-0 transition ${
-                    selectedDate === 'all'
-                      ? 'bg-amber-500 text-zinc-950 font-semibold shadow-sm'
-                      : 'bg-zinc-900 text-zinc-300 hover:bg-zinc-800 border border-zinc-800'
-                  }`}
-                >
-                  Tutti i giorni
-                </button>
-                {availableDates.map((d) => (
+              {/* Sezione Filtri Temporali: Data (Quando) & Fascia Oraria */}
+              <div className="pb-3 border-b border-zinc-800/80 space-y-2.5">
+                {/* Riga 1: Giorni della settimana (Quando) */}
+                <div className="flex items-center gap-2 overflow-x-auto no-scrollbar py-1 pr-6">
+                  <span className="text-xs font-semibold uppercase tracking-wider text-zinc-400 flex items-center gap-1.5 mr-1 flex-shrink-0">
+                    <Calendar className="w-3.5 h-3.5 text-amber-400" />
+                    Quando:
+                  </span>
                   <button
-                    key={d}
-                    onClick={() => setSelectedDate(d)}
+                    onClick={() => setSelectedDate('all')}
                     className={`px-3 py-1.5 rounded-xl text-xs font-medium flex-shrink-0 transition ${
-                      selectedDate === d
+                      selectedDate === 'all'
                         ? 'bg-amber-500 text-zinc-950 font-semibold shadow-sm'
                         : 'bg-zinc-900 text-zinc-300 hover:bg-zinc-800 border border-zinc-800'
                     }`}
                   >
-                    {DATE_LABELS[d] || d}
+                    Tutti i giorni
                   </button>
-                ))}
+                  {availableDates.map((d) => (
+                    <button
+                      key={d}
+                      onClick={() => setSelectedDate(d)}
+                      className={`px-3 py-1.5 rounded-xl text-xs font-medium flex-shrink-0 transition ${
+                        selectedDate === d
+                          ? 'bg-amber-500 text-zinc-950 font-semibold shadow-sm'
+                          : 'bg-zinc-900 text-zinc-300 hover:bg-zinc-800 border border-zinc-800'
+                      }`}
+                    >
+                      {DATE_LABELS[d] || d}
+                    </button>
+                  ))}
+                  <div className="w-4 flex-shrink-0" />
+                </div>
 
-                <div className="h-4 w-[1px] bg-zinc-800 mx-1 flex-shrink-0" />
-
-                {/* Fascia oraria */}
-                {(
-                  [
-                    { id: 'all', label: 'Qualsiasi ora' },
-                    { id: 'afternoon', label: 'Pomeriggio (<18)' },
-                    { id: 'evening', label: 'Sera (18-21)' },
-                    { id: 'late', label: 'Seconda serata (>21)' },
-                  ] as const
-                ).map((slot) => (
+                {/* Riga 2: Fascia Oraria (con icone dedicate per periodo) */}
+                <div className="flex items-center gap-2 overflow-x-auto no-scrollbar py-1 pr-6">
+                  <span className="text-xs font-semibold uppercase tracking-wider text-zinc-400 flex items-center gap-1.5 mr-1 flex-shrink-0">
+                    <Clock className="w-3.5 h-3.5 text-amber-400" />
+                    Fascia Oraria:
+                  </span>
                   <button
-                    key={slot.id}
-                    onClick={() => setTimeSlot(slot.id)}
-                    className={`px-2.5 py-1.5 rounded-xl text-xs font-medium flex-shrink-0 transition flex items-center gap-1 ${
-                      timeSlot === slot.id
-                        ? 'bg-zinc-100 text-zinc-950 font-semibold'
-                        : 'bg-zinc-900/70 text-zinc-400 hover:text-zinc-200 border border-zinc-800/80'
+                    onClick={() => setTimeSlot('all')}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-medium flex-shrink-0 transition flex items-center gap-1.5 ${
+                      timeSlot === 'all'
+                        ? 'bg-gradient-to-r from-amber-500 to-amber-400 text-zinc-950 font-bold shadow-sm'
+                        : 'bg-zinc-900 text-zinc-300 hover:bg-zinc-800 border border-zinc-800'
                     }`}
                   >
-                    <Clock className="w-3 h-3" />
-                    {slot.label}
+                    <Clock className="w-3.5 h-3.5 flex-shrink-0" />
+                    <span>Tutte le ore</span>
                   </button>
-                ))}
+
+                  <button
+                    onClick={() => setTimeSlot('afternoon')}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-medium flex-shrink-0 transition flex items-center gap-1.5 ${
+                      timeSlot === 'afternoon'
+                        ? 'bg-gradient-to-r from-amber-500 to-amber-400 text-zinc-950 font-bold shadow-sm'
+                        : 'bg-zinc-900/90 text-zinc-300 hover:bg-zinc-800 border border-zinc-800'
+                    }`}
+                  >
+                    <Sun className="w-3.5 h-3.5 text-amber-400 flex-shrink-0" />
+                    <span>Pomeriggio (prima delle 18:00)</span>
+                  </button>
+
+                  <button
+                    onClick={() => setTimeSlot('evening')}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-medium flex-shrink-0 transition flex items-center gap-1.5 ${
+                      timeSlot === 'evening'
+                        ? 'bg-gradient-to-r from-amber-500 to-amber-400 text-zinc-950 font-bold shadow-sm'
+                        : 'bg-zinc-900/90 text-zinc-300 hover:bg-zinc-800 border border-zinc-800'
+                    }`}
+                  >
+                    <Sunset className="w-3.5 h-3.5 text-rose-400 flex-shrink-0" />
+                    <span>Sera (18:00 - 21:00)</span>
+                  </button>
+
+                  <button
+                    onClick={() => setTimeSlot('late')}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-medium flex-shrink-0 transition flex items-center gap-1.5 ${
+                      timeSlot === 'late'
+                        ? 'bg-gradient-to-r from-amber-500 to-amber-400 text-zinc-950 font-bold shadow-sm'
+                        : 'bg-zinc-900/90 text-zinc-300 hover:bg-zinc-800 border border-zinc-800'
+                    }`}
+                  >
+                    <Moon className="w-3.5 h-3.5 text-indigo-400 flex-shrink-0" />
+                    <span>Seconda Serata (dopo le 21:00)</span>
+                  </button>
+
+                  {/* Margine finale per garantire che l'icona dell'ultimo periodo non sia mai tagliata */}
+                  <div className="w-8 flex-shrink-0" />
+                </div>
               </div>
 
               {/* Riga 2: Quick Toggles */}
@@ -699,7 +762,7 @@ export function App() {
                     }}
                     className="w-full bg-zinc-900 border border-zinc-800 rounded-xl px-3 py-2 text-xs text-amber-300 font-semibold focus:outline-none focus:border-amber-500"
                   >
-                    <option value="all">🇮🇹 Tutta Italia (10 città)</option>
+                    <option value="all">🇮🇹 Tutta Italia (32 città, {data.cinemas.length} cinema)</option>
                     {TOP_CITIES.filter((c) => c.id !== 'all').map((c) => (
                       <option key={c.id} value={c.id}>
                         {c.name}
@@ -1144,31 +1207,34 @@ export function App() {
         {/* TAB 3: SALE CINEMATOGRAFICHE IN ITALIA */}
         {activeTab === 'cinemas' && (
           <section>
-            <div className="mb-6 flex items-center justify-between flex-wrap gap-2">
-              <div>
-                <h2 className="text-2xl font-serif font-bold text-white">
-                  Sale Cinematografiche ({availableCinemas.length})
-                </h2>
-                <p className="text-sm text-zinc-400 mt-1">
-                  Cineteche, sale d&apos;essai, cineforum e multisala in tutta Italia.
-                </p>
+            <div className="mb-6 space-y-3">
+              <div className="flex items-center justify-between flex-wrap gap-2">
+                <div>
+                  <h2 className="text-2xl font-serif font-bold text-white">
+                    Sale Cinematografiche ({availableCinemas.length})
+                  </h2>
+                  <p className="text-sm text-zinc-400 mt-1">
+                    Cineteche, sale d&apos;essai, cineforum e multisala in tutta Italia ({data.cinemas.length} sale in 32 città).
+                  </p>
+                </div>
               </div>
 
               {/* Quick City Filter */}
-              <div className="flex items-center gap-1.5 flex-wrap">
+              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-1 pr-6">
                 {TOP_CITIES.map((c) => (
                   <button
                     key={c.id}
                     onClick={() => setSelectedCity(c.id)}
-                    className={`px-2.5 py-1 rounded-lg text-xs font-medium border transition ${
+                    className={`px-3 py-1 rounded-xl text-xs font-semibold flex-shrink-0 border transition ${
                       selectedCity === c.id
-                        ? 'bg-amber-500 text-zinc-950 border-amber-400 font-bold'
+                        ? 'bg-amber-500 text-zinc-950 border-amber-400 font-bold shadow-sm'
                         : 'bg-zinc-900 text-zinc-300 border-zinc-800 hover:border-zinc-700'
                     }`}
                   >
                     {c.name}
                   </button>
                 ))}
+                <div className="w-6 flex-shrink-0" />
               </div>
             </div>
 
