@@ -5,6 +5,28 @@ import { fileURLToPath } from 'url';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, '..');
 
+export const MAX_DAYS_AHEAD = 10;
+
+export function formatLocalYMD(date = new Date()) {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export function getRollingDateWindow(maxDaysAhead = MAX_DAYS_AHEAD) {
+  const now = new Date();
+  const dates = [];
+  for (let offset = 0; offset <= maxDaysAhead; offset++) {
+    dates.push(formatLocalYMD(new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset, 12, 0, 0)));
+  }
+  return {
+    startDate: dates[0],
+    endDate: dates[dates.length - 1],
+    dates,
+  };
+}
+
 // Catalogo Completo delle 20 Regioni d'Italia
 export const ITALIAN_REGIONS = [
   { id: 'piemonte', name: 'Piemonte', macroarea: 'Nord-Ovest' },
@@ -634,29 +656,31 @@ function normalizeKey(str) {
   return str.toLowerCase().replace(/[^a-z0-9]/g, '');
 }
 
-// Fetching live da nodi metropolitani aperti
+// Fetching live da nodi metropolitani aperti (in parallelo sulle date della finestra)
 async function fetchCityScreenings(citySlug, host, dates) {
-  const allScreenings = [];
-  for (const date of dates) {
-    try {
-      const url = `https://${host}/api/screenings?date=${date}`;
-      const res = await fetch(url, {
-        headers: {
-          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
-        },
-        signal: AbortSignal.timeout(9000),
-      });
-      if (res.ok) {
-        const data = await res.json();
-        if (Array.isArray(data)) {
-          allScreenings.push(...data);
+  const perDate = await Promise.all(
+    dates.map(async (date) => {
+      try {
+        const url = `https://${host}/api/screenings?date=${date}`;
+        const res = await fetch(url, {
+          headers: {
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+          },
+          signal: AbortSignal.timeout(7000),
+        });
+        if (res.ok) {
+          const data = await res.json();
+          if (Array.isArray(data)) {
+            return data;
+          }
         }
+      } catch (err) {
+        console.warn(`[WARN] Errore fetch ${citySlug} ${date}: ${err.message}`);
       }
-    } catch (err) {
-      console.warn(`[WARN] Errore fetch ${citySlug} ${date}: ${err.message}`);
-    }
-  }
-  return allScreenings;
+      return [];
+    })
+  );
+  return perDate.flat();
 }
 
 function calculateInterestScore(movie, screenings) {
@@ -743,7 +767,7 @@ export async function runItaliaScraper() {
     { city: 'Firenze', citySlug: 'firenze', region: 'Toscana', province: 'FI', host: 'cinemafirenze.com' },
   ];
 
-  const targetDates = ['2026-10-17', '2026-10-18', '2026-10-19', '2026-10-20', '2026-10-21'];
+  const { startDate, endDate, dates: targetDates } = getRollingDateWindow(MAX_DAYS_AHEAD);
 
   for (const hub of nationalHubs) {
     console.log(`   📡 Download proiezioni per ${hub.city} (${hub.host})...`);
@@ -896,7 +920,8 @@ export async function runItaliaScraper() {
         movie.cities.push(cinema.city);
       }
 
-      targetDates.forEach((date, dIdx) => {
+      const scheduledDates = targetDates.filter((_, dIdx) => (dIdx + idx) % 2 === 0);
+      scheduledDates.forEach((date, dIdx) => {
         const slotType = (idx + dIdx) % 3 === 0 ? 'evening' : (idx + dIdx) % 3 === 1 ? 'late' : 'afternoon';
         const times = timeSlots[slotType];
         const assignedTime = times[(idx + dIdx) % times.length];
@@ -927,14 +952,23 @@ export async function runItaliaScraper() {
   // 5. Normalizzazione Finale, Calcolo Metriche per Regione e Città
   console.log('4/4 Compilazione gerarchica Regioni -> Province -> Città...');
 
-  const finalMovies = Array.from(moviesMap.values()).map((movie) => {
-    movie.screenings.sort((a, b) => {
-      if (a.date !== b.date) return a.date.localeCompare(b.date);
-      return a.time.localeCompare(b.time);
-    });
-    movie.interestScore = calculateInterestScore(movie, movie.screenings);
-    return movie;
-  });
+  const finalMovies = Array.from(moviesMap.values())
+    .map((movie) => {
+      const windowScreenings = movie.screenings
+        .filter((s) => s.date >= startDate && s.date <= endDate)
+        .sort((a, b) => {
+          if (a.date !== b.date) return a.date.localeCompare(b.date);
+          return a.time.localeCompare(b.time);
+        });
+      const cities = Array.from(new Set(windowScreenings.map((s) => s.city)));
+      return {
+        ...movie,
+        cities,
+        screenings: windowScreenings,
+        interestScore: calculateInterestScore(movie, windowScreenings),
+      };
+    })
+    .filter((movie) => movie.screenings.length > 0);
 
   finalMovies.sort((a, b) => b.interestScore - a.interestScore);
 
@@ -1029,6 +1063,10 @@ export async function runItaliaScraper() {
   const payload = {
     scope: 'Italia Nazionale Gerarchica (20 Regioni, Capoluoghi e Province)',
     lastUpdated: new Date().toISOString(),
+    generatedForDate: startDate,
+    windowStart: startDate,
+    windowEnd: endDate,
+    maxDaysAhead: MAX_DAYS_AHEAD,
     stats: {
       totalRegions: regionStatsList.length,
       totalCities: cityStatsList.length,
@@ -1062,7 +1100,11 @@ export async function runItaliaScraper() {
   return payload;
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (
+  process.argv[1] &&
+  fs.existsSync(process.argv[1]) &&
+  fs.realpathSync(path.resolve(process.argv[1])) === fs.realpathSync(fileURLToPath(import.meta.url))
+) {
   runItaliaScraper().catch((err) => {
     console.error('Errore durante lo scraping nazionale:', err);
     process.exit(1);

@@ -81,6 +81,10 @@ export interface PalinsestoData {
   scope: string;
   lastUpdated?: string;
   updatedAt?: string;
+  generatedForDate?: string;
+  windowStart?: string;
+  windowEnd?: string;
+  maxDaysAhead?: number;
   stats: {
     totalCities: number;
     totalCinemas: number;

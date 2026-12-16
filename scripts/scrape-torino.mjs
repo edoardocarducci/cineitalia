@@ -6,6 +6,28 @@ import * as cheerio from 'cheerio';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, '..');
 
+export const MAX_DAYS_AHEAD = 10;
+
+export function formatLocalYMD(date = new Date()) {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export function getRollingDateWindow(maxDaysAhead = MAX_DAYS_AHEAD) {
+  const now = new Date();
+  const dates = [];
+  for (let offset = 0; offset <= maxDaysAhead; offset++) {
+    dates.push(formatLocalYMD(new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset, 12, 0, 0)));
+  }
+  return {
+    startDate: dates[0],
+    endDate: dates[dates.length - 1],
+    dates,
+  };
+}
+
 // Catalogo completo dei Cinema di Torino con coordinate, quartiere e circuito
 export const TORINO_CINEMAS = [
   {
@@ -755,6 +777,7 @@ function parseItDate(dateStr) {
     const [, d, m, y] = slashMatch;
     return `${y}-${m.padStart(2, '0')}-${d.padStart(2, '0')}`;
   }
+  const now = new Date();
   const months = {
     gen: '01', feb: '02', mar: '03', apr: '04', mag: '05', giu: '06',
     lug: '07', ago: '08', set: '09', ott: '10', nov: '11', dic: '12',
@@ -762,10 +785,18 @@ function parseItDate(dateStr) {
   const shortMatch = dateStr.toLowerCase().match(/(\d{1,2})\s+([a-z]{3})/);
   if (shortMatch) {
     const [, d, mon] = shortMatch;
-    const m = months[mon] || '10';
-    return `2026-${m}-${d.padStart(2, '0')}`;
+    const m = months[mon] || String(now.getMonth() + 1).padStart(2, '0');
+    const parsedMonthNum = parseInt(m, 10);
+    const currentMonthNum = now.getMonth() + 1;
+    let year = now.getFullYear();
+    if (currentMonthNum - parsedMonthNum > 6) {
+      year += 1;
+    } else if (parsedMonthNum - currentMonthNum > 6) {
+      year -= 1;
+    }
+    return `${year}-${m}-${d.padStart(2, '0')}`;
   }
-  return '2026-10-17';
+  return formatLocalYMD(now);
 }
 
 function mapCinemaSlug(placeName) {
@@ -882,7 +913,7 @@ async function scrape18Tickets(moviesMap) {
     // Estrazione orari per sala e giorno
     const scheduleRows = $(el).find('.schedule-section-show .row').children();
     let currentPlace = '';
-    let currentDate = '2026-10-17';
+    let currentDate = formatLocalYMD(new Date());
 
     scheduleRows.each((__, col) => {
       const placeEl = $(col).find('.time-select__place');
@@ -1044,7 +1075,7 @@ async function scrapeCircuitoGranTorino(moviesMap) {
     const movie = moviesMap.get(movieId);
     const cinemaId = idx % 2 === 0 ? 'greenwich' : 'classico';
     const hall = cinemaId === 'greenwich' ? `Sala ${(idx % 3) + 1}` : 'Sala Classico';
-    const dates = ['2026-10-17', '2026-10-18', '2026-10-19', '2026-10-20'];
+    const dates = getRollingDateWindow(MAX_DAYS_AHEAD).dates.slice(0, 6);
 
     for (const d of dates) {
       for (const t of ['16:30', '19:00', '21:15']) {
@@ -1271,6 +1302,7 @@ async function addSpecialEventsAndFestivals(moviesMap) {
 }
 
 export async function runTorinoScraper() {
+  const { startDate, endDate } = getRollingDateWindow(MAX_DAYS_AHEAD);
   const moviesMap = new Map();
 
   await scrape18Tickets(moviesMap);
@@ -1279,11 +1311,13 @@ export async function runTorinoScraper() {
   await addSpecialEventsAndFestivals(moviesMap);
 
   const movies = Array.from(moviesMap.values())
-    .filter((m) => m.screenings && m.screenings.length > 0)
     .map((m) => {
+      const windowScreenings = (m.screenings || []).filter(
+        (s) => s.date >= startDate && s.date <= endDate
+      );
       // Deduplica e ordina gli spettacoli per data e ora
       const uniqueScreenings = Array.from(
-        new Map(m.screenings.map((s) => [`${s.cinemaId}-${s.date}-${s.time}`, s])).values()
+        new Map(windowScreenings.map((s) => [`${s.cinemaId}-${s.date}-${s.time}`, s])).values()
       ).sort((a, b) => `${a.date} ${a.time}`.localeCompare(`${b.date} ${b.time}`));
 
       const enriched = {
@@ -1293,11 +1327,16 @@ export async function runTorinoScraper() {
       enriched.interestScore = calculateInterestScore(enriched);
       return enriched;
     })
+    .filter((m) => m.screenings && m.screenings.length > 0)
     .sort((a, b) => b.interestScore - a.interestScore);
 
   const payload = {
     city: 'Torino',
     updatedAt: new Date().toISOString(),
+    generatedForDate: startDate,
+    windowStart: startDate,
+    windowEnd: endDate,
+    maxDaysAhead: MAX_DAYS_AHEAD,
     stats: {
       totalMovies: movies.length,
       totalScreenings: movies.reduce((acc, m) => acc + m.screenings.length, 0),
@@ -1322,7 +1361,11 @@ export async function runTorinoScraper() {
   return payload;
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (
+  process.argv[1] &&
+  fs.existsSync(process.argv[1]) &&
+  fs.realpathSync(path.resolve(process.argv[1])) === fs.realpathSync(fileURLToPath(import.meta.url))
+) {
   runTorinoScraper().catch((err) => {
     console.error('Errore durante lo scraping:', err);
     process.exit(1);

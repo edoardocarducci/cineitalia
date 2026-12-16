@@ -24,45 +24,142 @@ const initialData = rawData as unknown as PalinsestoData;
 type ActiveTab = 'discover' | 'authors' | 'cinemas' | 'saved';
 type TimeSlotFilter = 'all' | 'afternoon' | 'evening' | 'late';
 
-const DATE_LABELS: Record<string, string> = {
-  '2026-10-17': 'Oggi • Sab 17 Ott',
-  '2026-10-18': 'Domani • Dom 18 Ott',
-  '2026-10-19': 'Lun 19 Ott',
-  '2026-10-20': 'Mar 20 Ott',
-  '2026-10-21': 'Mer 21 Ott',
-  '2026-10-22': 'Gio 22 Ott',
-  '2026-10-23': 'Ven 23 Ott',
-  '2026-10-24': 'Sab 24 Ott',
-  '2026-10-25': 'Dom 25 Ott',
-  '2026-10-26': 'Lun 26 Ott',
-  '2026-10-27': 'Mar 27 Ott',
-  '2026-10-28': 'Mer 28 Ott',
-};
-
+const MAX_DAYS_AHEAD = 10;
+const MACROAREAS: Array<RegionInfo['macroarea']> = ['Nord-Ovest', 'Nord-Est', 'Centro', 'Sud', 'Isole'];
 const DAYS_SHORT = ['Dom', 'Lun', 'Mar', 'Mer', 'Gio', 'Ven', 'Sab'];
 const MONTHS_SHORT = ['Gen', 'Feb', 'Mar', 'Apr', 'Mag', 'Giu', 'Lug', 'Ago', 'Set', 'Ott', 'Nov', 'Dic'];
 
+function toLocalYMD(date: Date): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function addDaysLocalYMD(ymd: string, days: number): string {
+  const parts = ymd.split('-').map(Number);
+  if (parts.length !== 3 || parts.some((n) => Number.isNaN(n))) {
+    const now = new Date();
+    return toLocalYMD(new Date(now.getFullYear(), now.getMonth(), now.getDate() + days, 12, 0, 0));
+  }
+  return toLocalYMD(new Date(parts[0], parts[1] - 1, parts[2] + days, 12, 0, 0));
+}
+
 function formatDateLabel(dateStr: string): string {
-  if (DATE_LABELS[dateStr]) return DATE_LABELS[dateStr];
   const parts = dateStr.split('-').map(Number);
-  if (parts.length === 3 && !isNaN(parts[0])) {
-    const dt = new Date(parts[0], parts[1] - 1, parts[2], 12, 0, 0);
-    if (!isNaN(dt.getTime())) {
-      return `${DAYS_SHORT[dt.getDay()]} ${dt.getDate()} ${MONTHS_SHORT[dt.getMonth()]}`;
+  if (parts.length !== 3 || parts.some((n) => Number.isNaN(n))) {
+    return dateStr;
+  }
+  const dt = new Date(parts[0], parts[1] - 1, parts[2], 12, 0, 0);
+  if (Number.isNaN(dt.getTime())) return dateStr;
+
+  const now = new Date();
+  const todayStr = toLocalYMD(now);
+  const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 12, 0, 0);
+  const tomorrowStr = toLocalYMD(tomorrow);
+
+  const yearSuffix = parts[0] !== now.getFullYear() ? ` ${parts[0]}` : '';
+  const baseLabel = `${DAYS_SHORT[dt.getDay()]} ${dt.getDate()} ${MONTHS_SHORT[dt.getMonth()]}${yearSuffix}`;
+
+  if (dateStr === todayStr) return `Oggi • ${baseLabel}`;
+  if (dateStr === tomorrowStr) return `Domani • ${baseLabel}`;
+  return baseLabel;
+}
+
+function formatLastUpdated(iso?: string): string | null {
+  if (!iso) return null;
+  const dt = new Date(iso);
+  if (Number.isNaN(dt.getTime())) return null;
+  return `${dt.getDate()} ${MONTHS_SHORT[dt.getMonth()]} ${dt.getFullYear()}`;
+}
+
+function isValidPalinsestoData(x: unknown): x is PalinsestoData {
+  if (!x || typeof x !== 'object') return false;
+  const obj = x as Record<string, unknown>;
+  return (
+    Array.isArray(obj.movies) &&
+    Array.isArray(obj.cinemas) &&
+    Array.isArray(obj.cities) &&
+    Array.isArray(obj.regions)
+  );
+}
+
+function getSafeExternalUrl(primary?: string | null, fallback?: string | null): string | null {
+  for (const candidate of [primary, fallback]) {
+    if (typeof candidate === 'string') {
+      const trimmed = candidate.trim();
+      if (trimmed.startsWith('https://') || trimmed.startsWith('http://')) {
+        return trimmed;
+      }
     }
   }
-  return dateStr;
+  return null;
 }
 
 export function App() {
   const [data, setData] = useState<PalinsestoData>(initialData);
   const [activeTab, setActiveTab] = useState<ActiveTab>('discover');
+  const [currentDay, setCurrentDay] = useState<string>(() => toLocalYMD(new Date()));
 
-  // Filtri Geografici: Gerarchia Regione -> Città
-  const [selectedRegion, setSelectedRegion] = useState<string>('all');
-  const [selectedCity, setSelectedCity] = useState<string>('all');
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      const today = toLocalYMD(new Date());
+      setCurrentDay((prev) => (prev === today ? prev : today));
+    }, 60 * 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const windowStart = currentDay;
+  const windowEnd = useMemo(() => addDaysLocalYMD(currentDay, MAX_DAYS_AHEAD), [currentDay]);
+  const isWithinWindow = (dateStr: string) => dateStr >= windowStart && dateStr <= windowEnd;
+
+  // Filtri Geografici: Regione obbligatoria -> Città
+  const [selectedRegion, setSelectedRegion] = useState<string>(() => {
+    if (typeof window === 'undefined') return '';
+    try {
+      const saved = localStorage.getItem('cineitalia_selected_region') || '';
+      if (!saved) return '';
+      const matched = initialData.regions?.find((r) => r.name.toLowerCase() === saved.toLowerCase());
+      return matched ? matched.name : '';
+    } catch {
+      return '';
+    }
+  });
+  const [selectedCity, setSelectedCity] = useState<string>(() => {
+    if (typeof window === 'undefined') return 'all';
+    try {
+      const savedReg = localStorage.getItem('cineitalia_selected_region') || '';
+      if (!savedReg) return 'all';
+      return localStorage.getItem('cineitalia_selected_city') || 'all';
+    } catch {
+      return 'all';
+    }
+  });
   const [cityQuickSearch, setCityQuickSearch] = useState<string>('');
-  const [showAllNationalCities, setShowAllNationalCities] = useState<boolean>(false);
+  const [regionGateSearch, setRegionGateSearch] = useState<string>('');
+
+  useEffect(() => {
+    try {
+      if (selectedRegion) {
+        localStorage.setItem('cineitalia_selected_region', selectedRegion);
+      } else {
+        localStorage.removeItem('cineitalia_selected_region');
+        localStorage.removeItem('cineitalia_selected_city');
+      }
+    } catch {
+      // Ignora errori storage
+    }
+  }, [selectedRegion]);
+
+  useEffect(() => {
+    try {
+      if (selectedRegion) {
+        localStorage.setItem('cineitalia_selected_city', selectedCity);
+      }
+    } catch {
+      // Ignora errori storage
+    }
+  }, [selectedRegion, selectedCity]);
 
   // Ricerca specifica e filtro tipologia per cinema nel tab Sale
   const [cinemaSearchQuery, setCinemaSearchQuery] = useState('');
@@ -132,8 +229,7 @@ export function App() {
 
   // Città disponibili per la regione selezionata (filtrate gerarchicamente)
   const availableCitiesForRegion = useMemo(() => {
-    if (!data.cities) return [];
-    if (selectedRegion === 'all') return data.cities;
+    if (!data.cities || !selectedRegion) return [];
     return data.cities.filter(
       (c) => c.region.toLowerCase() === selectedRegion.toLowerCase()
     );
@@ -141,40 +237,63 @@ export function App() {
 
   // Cinema disponibili per la regione e città selezionata
   const availableCinemas = useMemo(() => {
+    if (!selectedRegion) return [];
     return data.cinemas.filter((c) => {
-      const matchRegion = selectedRegion === 'all' || c.region.toLowerCase() === selectedRegion.toLowerCase();
+      const matchRegion = c.region.toLowerCase() === selectedRegion.toLowerCase();
       const matchCity = selectedCity === 'all' || c.city.toLowerCase() === selectedCity.toLowerCase() || c.citySlug === selectedCity.toLowerCase();
       return matchRegion && matchCity;
     });
   }, [data.cinemas, selectedRegion, selectedCity]);
 
-  // Date disponibili
+  const matchesSelectedRegion = (s: Screening): boolean => {
+    if (!selectedRegion) return false;
+    const cinema = cinemaMap.get(s.cinemaId);
+    const region = s.region || cinema?.region || '';
+    return region.toLowerCase() === selectedRegion.toLowerCase();
+  };
+
+  const matchesSelectedArea = (s: Screening): boolean => {
+    if (!isWithinWindow(s.date)) return false;
+    if (!matchesSelectedRegion(s)) return false;
+    if (selectedCity !== 'all' && s.city.toLowerCase() !== selectedCity.toLowerCase()) return false;
+    return true;
+  };
+
+  const getScopedScreenings = (movie: Movie): Screening[] => movie.screenings.filter(matchesSelectedArea);
+
+  const getScopedCities = (screenings: Screening[]): string[] =>
+    Array.from(new Set(screenings.map((s) => s.city)));
+
+  useEffect(() => {
+    if (
+      selectedCity !== 'all' &&
+      availableCitiesForRegion.length > 0 &&
+      !availableCitiesForRegion.some((c) => c.name.toLowerCase() === selectedCity.toLowerCase())
+    ) {
+      setSelectedCity('all');
+    }
+  }, [selectedCity, availableCitiesForRegion]);
+
+  // Date disponibili (limitate alla regione/città selezionata e alla finestra [oggi .. oggi + 10 giorni])
   const availableDates = useMemo(() => {
+    if (!selectedRegion) return [];
     const dates = new Set<string>();
     data.movies.forEach((m) =>
       m.screenings.forEach((s) => {
-        const cinema = cinemaMap.get(s.cinemaId);
-        const matchRegion = selectedRegion === 'all' || (s.region || cinema?.region || '').toLowerCase() === selectedRegion.toLowerCase();
-        const matchCity = selectedCity === 'all' || s.city.toLowerCase() === selectedCity.toLowerCase();
-        if (matchRegion && matchCity) {
+        if (matchesSelectedArea(s)) {
           dates.add(s.date);
         }
       })
     );
     return Array.from(dates).sort();
-  }, [data.movies, selectedRegion, selectedCity, cinemaMap]);
+  }, [data.movies, selectedRegion, selectedCity, cinemaMap, windowStart, windowEnd]);
 
   // Categorie disponibili
   const availableCategories = useMemo(() => {
+    if (!selectedRegion) return [];
     const counts = new Map<string, number>();
     data.movies.forEach((m) => {
-      const matchGeo = m.screenings.some((s) => {
-        const cinema = cinemaMap.get(s.cinemaId);
-        const matchRegion = selectedRegion === 'all' || (s.region || cinema?.region || '').toLowerCase() === selectedRegion.toLowerCase();
-        const matchCity = selectedCity === 'all' || s.city.toLowerCase() === selectedCity.toLowerCase();
-        return matchRegion && matchCity;
-      });
-      if (matchGeo) {
+      if (m.screenings.some(matchesSelectedArea)) {
         [...m.categories, ...m.genres].forEach((cat) => {
           counts.set(cat, (counts.get(cat) || 0) + 1);
         });
@@ -183,19 +302,14 @@ export function App() {
     return Array.from(counts.entries())
       .sort((a, b) => b[1] - a[1])
       .map(([name, count]) => ({ name, count }));
-  }, [data.movies, selectedRegion, selectedCity, cinemaMap]);
+  }, [data.movies, selectedRegion, selectedCity, cinemaMap, windowStart, windowEnd]);
 
   // Registi / Autori disponibili
   const availableDirectors = useMemo(() => {
+    if (!selectedRegion) return [];
     const map = new Map<string, { name: string; movies: Movie[]; topScore: number }>();
     data.movies.forEach((m) => {
-      const matchGeo = m.screenings.some((s) => {
-        const cinema = cinemaMap.get(s.cinemaId);
-        const matchRegion = selectedRegion === 'all' || (s.region || cinema?.region || '').toLowerCase() === selectedRegion.toLowerCase();
-        const matchCity = selectedCity === 'all' || s.city.toLowerCase() === selectedCity.toLowerCase();
-        return matchRegion && matchCity;
-      });
-      if (matchGeo) {
+      if (m.screenings.some(matchesSelectedArea)) {
         const directors = m.director.split(',').map((d) => d.trim()).filter(Boolean);
         directors.forEach((d) => {
           if (!map.has(d)) {
@@ -208,12 +322,48 @@ export function App() {
       }
     });
     return Array.from(map.values()).sort((a, b) => b.topScore - a.topScore || b.movies.length - a.movies.length);
-  }, [data.movies, selectedRegion, selectedCity, cinemaMap]);
+  }, [data.movies, selectedRegion, selectedCity, cinemaMap, windowStart, windowEnd]);
 
   // Quartieri / Zone della città selezionata
   const availableNeighborhoods = useMemo(() => {
-    return Array.from(new Set(availableCinemas.map((c) => c.neighborhood))).filter(Boolean);
+    return Array.from(new Set(availableCinemas.map((c) => c.neighborhood)))
+      .filter(Boolean)
+      .sort((a, b) => a.localeCompare(b));
   }, [availableCinemas]);
+
+  // Ripristina automaticamente eventuali filtri secondari non più validi dopo un cambio di territorio
+  useEffect(() => {
+    if (selectedDate !== 'all' && !availableDates.includes(selectedDate)) {
+      setSelectedDate('all');
+    }
+  }, [selectedDate, availableDates]);
+
+  useEffect(() => {
+    if (selectedCinema !== 'all' && !availableCinemas.some((c) => c.id === selectedCinema)) {
+      setSelectedCinema('all');
+    }
+  }, [selectedCinema, availableCinemas]);
+
+  useEffect(() => {
+    if (selectedNeighborhood !== 'all' && !availableNeighborhoods.includes(selectedNeighborhood)) {
+      setSelectedNeighborhood('all');
+    }
+  }, [selectedNeighborhood, availableNeighborhoods]);
+
+  useEffect(() => {
+    if (
+      selectedDirector !== 'all' &&
+      !availableDirectors.some((d) => d.name.toLowerCase() === selectedDirector.toLowerCase())
+    ) {
+      setSelectedDirector('all');
+    }
+  }, [selectedDirector, availableDirectors]);
+
+  useEffect(() => {
+    if (selectedCategory !== 'all' && !availableCategories.some((c) => c.name === selectedCategory)) {
+      setSelectedCategory('all');
+    }
+  }, [selectedCategory, availableCategories]);
 
   // Verifica fascia oraria
   const matchesTimeSlot = (time: string, slot: TimeSlotFilter) => {
@@ -225,20 +375,16 @@ export function App() {
     return true;
   };
 
-  // Filtraggio combinato
+  // Filtraggio combinato (strettamente limitato alla regione e città selezionate)
   const filteredMovies = useMemo(() => {
+    if (!selectedRegion) return [];
     const q = searchQuery.toLowerCase().trim();
 
     return data.movies
       .map((movie) => {
-        // Filtra gli spettacoli
+        // Filtra gli spettacoli nella regione/città selezionata e nella finestra [oggi .. oggi + 10 giorni]
         const matchingScreenings = movie.screenings.filter((s) => {
-          if (selectedRegion !== 'all') {
-            const cinema = cinemaMap.get(s.cinemaId);
-            const screeningRegion = s.region || cinema?.region || '';
-            if (screeningRegion.toLowerCase() !== selectedRegion.toLowerCase()) return false;
-          }
-          if (selectedCity !== 'all' && s.city.toLowerCase() !== selectedCity.toLowerCase()) return false;
+          if (!matchesSelectedArea(s)) return false;
           if (selectedDate !== 'all' && s.date !== selectedDate) return false;
           if (selectedCinema !== 'all' && s.cinemaId !== selectedCinema) return false;
           if (selectedNeighborhood !== 'all') {
@@ -263,7 +409,8 @@ export function App() {
         if (
           onlyRestored &&
           !movie.categories.includes('Classici Restaurati') &&
-          !movie.categories.includes('Retrospettive & Omaggi')
+          !movie.categories.includes('Retrospettive & Omaggi') &&
+          !movie.filteredScreenings.some((s) => s.isRestored)
         ) {
           return false;
         }
@@ -284,7 +431,8 @@ export function App() {
         }
 
         if (q) {
-          const hay = `${movie.title} ${movie.originalTitle} ${movie.director} ${movie.cities.join(' ')} ${movie.genres.join(' ')} ${movie.categories.join(' ')} ${movie.series || ''} ${movie.synopsis}`.toLowerCase();
+          const scopedCitiesText = getScopedCities(movie.filteredScreenings).join(' ');
+          const hay = `${movie.title} ${movie.originalTitle} ${movie.director} ${scopedCitiesText} ${movie.genres.join(' ')} ${movie.categories.join(' ')} ${movie.series || ''} ${movie.synopsis}`.toLowerCase();
           if (!hay.includes(q)) return false;
         }
 
@@ -314,7 +462,41 @@ export function App() {
     timeSlot,
     sortBy,
     cinemaMap,
+    windowStart,
+    windowEnd,
   ]);
+
+  // Seleziona una regione entrando nell'app con filtri resettati
+  const handleSelectRegion = (regionName: string) => {
+    setSelectedRegion(regionName);
+    setSelectedCity('all');
+    setCityQuickSearch('');
+    setSelectedCinema('all');
+    setSelectedNeighborhood('all');
+    setSelectedDate('all');
+    setSelectedCategory('all');
+    setSelectedDirector('all');
+    setSearchQuery('');
+    setRegionGateSearch('');
+    setSelectedMovie(null);
+    window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+  };
+
+  // Torna alla selezione obbligatoria della regione
+  const handleChangeRegion = () => {
+    setSelectedRegion('');
+    setSelectedCity('all');
+    setCityQuickSearch('');
+    setSelectedCinema('all');
+    setSelectedNeighborhood('all');
+    setSelectedDate('all');
+    setSelectedCategory('all');
+    setSelectedDirector('all');
+    setSearchQuery('');
+    setSelectedMovie(null);
+    setActiveTab('discover');
+    window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+  };
 
   // Seleziona una città sincronizzando automaticamente la sua regione se necessario
   const handleSelectCity = (cityName: string) => {
@@ -325,7 +507,7 @@ export function App() {
       return;
     }
     const cityObj = data.cities?.find((c) => c.name.toLowerCase() === cityName.toLowerCase());
-    if (cityObj && selectedRegion !== 'all' && cityObj.region.toLowerCase() !== selectedRegion.toLowerCase()) {
+    if (cityObj && cityObj.region.toLowerCase() !== selectedRegion.toLowerCase()) {
       setSelectedRegion(cityObj.region);
     }
     setSelectedCity(cityObj ? cityObj.name : cityName);
@@ -333,7 +515,7 @@ export function App() {
     setSelectedNeighborhood('all');
   };
 
-  // Città visibili nel pannello geografico (senza mai tagliare a destra)
+  // Città visibili nel pannello geografico della regione selezionata
   const displayedCitiesInGeoBar = useMemo(() => {
     const q = cityQuickSearch.toLowerCase().trim();
     if (q) {
@@ -344,27 +526,8 @@ export function App() {
           c.region.toLowerCase().includes(q)
       );
     }
-    // Se è selezionata una Regione specifica, mostra TUTTE le città di quella regione (sono 2-17, stanno benissimo in flex-wrap)
-    if (selectedRegion !== 'all') {
-      return availableCitiesForRegion;
-    }
-    // Se è selezionata "Tutta Italia", mostra i 20 Capoluoghi di Regione (o tutti i 139 comuni se espanso)
-    if (showAllNationalCities) {
-      return availableCitiesForRegion;
-    }
-    const capitals = availableCitiesForRegion.filter((c) => c.isRegionalCapital);
-    // Se l'utente ha selezionato una città non capoluogo di regione, includila comunque
-    if (
-      selectedCity !== 'all' &&
-      !capitals.some((c) => c.name.toLowerCase() === selectedCity.toLowerCase())
-    ) {
-      const activeNonCapital = availableCitiesForRegion.find(
-        (c) => c.name.toLowerCase() === selectedCity.toLowerCase()
-      );
-      if (activeNonCapital) return [activeNonCapital, ...capitals];
-    }
-    return capitals;
-  }, [availableCitiesForRegion, cityQuickSearch, selectedRegion, showAllNationalCities, selectedCity]);
+    return availableCitiesForRegion;
+  }, [availableCitiesForRegion, cityQuickSearch]);
 
   const toggleSavedMovie = (id: string, e?: React.MouseEvent) => {
     if (e) e.stopPropagation();
@@ -380,7 +543,6 @@ export function App() {
 
   const resetAllFilters = () => {
     setSearchQuery('');
-    setSelectedRegion('all');
     setSelectedCity('all');
     setCityQuickSearch('');
     setSelectedDate('all');
@@ -396,7 +558,6 @@ export function App() {
   };
 
   const activeFiltersCount = [
-    selectedRegion !== 'all',
     selectedCity !== 'all',
     selectedDate !== 'all',
     selectedCategory !== 'all',
@@ -412,26 +573,170 @@ export function App() {
   ].filter(Boolean).length;
 
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [refreshStatus, setRefreshStatus] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+  const [showAllModalScreenings, setShowAllModalScreenings] = useState(false);
+
+  // Sincronizzazione automatica con il server al caricamento e al cambio giorno
+  useEffect(() => {
+    let cancelled = false;
+    let pollTimer: number | undefined;
+
+    const loadLatestPalinsesto = async () => {
+      try {
+        const res = await fetch('/api/palinsesto', { cache: 'no-store' });
+        if (!res.ok) return null;
+        const payload = (await res.json()) as unknown;
+        if (!cancelled && isValidPalinsestoData(payload)) {
+          setData(payload);
+          return payload;
+        }
+      } catch {
+        // Modalità offline / statica senza backend
+      }
+      return null;
+    };
+
+    const pollUntilRefreshed = (attemptsLeft: number) => {
+      if (cancelled || attemptsLeft <= 0) {
+        if (!cancelled) setIsRefreshing(false);
+        return;
+      }
+      pollTimer = window.setTimeout(async () => {
+        try {
+          const statusRes = await fetch('/api/status', { cache: 'no-store' });
+          if (!statusRes.ok) {
+            if (!cancelled) setIsRefreshing(false);
+            return;
+          }
+          const st = (await statusRes.json()) as {
+            isRefreshing?: boolean;
+            isStale?: boolean;
+          };
+          if (st.isRefreshing) {
+            pollUntilRefreshed(attemptsLeft - 1);
+            return;
+          }
+          const fresh = await loadLatestPalinsesto();
+          if (!cancelled) {
+            setIsRefreshing(false);
+            if (fresh && !st.isStale) {
+              setRefreshStatus({
+                type: 'success',
+                message: `Palinsesto aggiornato a oggi: ${fresh.movies.length} film fino al ${formatDateLabel(windowEnd)}.`,
+              });
+            }
+          }
+        } catch {
+          if (!cancelled) setIsRefreshing(false);
+        }
+      }, 3000);
+    };
+
+    const syncWithServer = async () => {
+      await loadLatestPalinsesto();
+      try {
+        const statusRes = await fetch('/api/status', { cache: 'no-store' });
+        if (!statusRes.ok || cancelled) return;
+        const st = (await statusRes.json()) as {
+          isRefreshing?: boolean;
+          isStale?: boolean;
+        };
+        if (st.isRefreshing || st.isStale) {
+          if (!cancelled) {
+            setIsRefreshing(true);
+            setRefreshStatus({
+              type: 'success',
+              message: 'Aggiornamento automatico al palinsesto di oggi in corso…',
+            });
+          }
+          if (st.isStale && !st.isRefreshing) {
+            fetch('/api/refresh', { method: 'POST' }).catch(() => {});
+          }
+          pollUntilRefreshed(40);
+        }
+      } catch {
+        // Ignora errori se eseguito senza server live
+      }
+    };
+
+    syncWithServer();
+
+    return () => {
+      cancelled = true;
+      if (pollTimer !== undefined) {
+        window.clearTimeout(pollTimer);
+      }
+    };
+  }, [currentDay, windowEnd]);
+
+  const handleTabChange = (tab: ActiveTab) => {
+    setActiveTab(tab);
+    window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+  };
 
   const handleLiveRefresh = async () => {
     setIsRefreshing(true);
+    setRefreshStatus(null);
     try {
       const res = await fetch('/api/refresh', { method: 'POST' });
-      if (res.ok) {
-        const updated = (await res.json()) as PalinsestoData;
-        setData(updated);
+      if (!res.ok) {
+        let errMsg = `Aggiornamento non riuscito (HTTP ${res.status}).`;
+        try {
+          const errJson = (await res.json()) as { error?: string };
+          if (errJson?.error) errMsg = errJson.error;
+        } catch {
+          // Ignora errori di parsing JSON
+        }
+        setRefreshStatus({ type: 'error', message: errMsg });
+        return;
       }
+
+      const payload = (await res.json()) as { data?: unknown } | unknown;
+      let nextData: PalinsestoData | null = null;
+      if (payload && typeof payload === 'object' && 'data' in payload && isValidPalinsestoData((payload as { data: unknown }).data)) {
+        nextData = (payload as { data: PalinsestoData }).data;
+      } else if (isValidPalinsestoData(payload)) {
+        nextData = payload;
+      } else {
+        const fallbackRes = await fetch('/api/palinsesto');
+        if (fallbackRes.ok) {
+          const fallbackPayload = (await fallbackRes.json()) as unknown;
+          if (isValidPalinsestoData(fallbackPayload)) {
+            nextData = fallbackPayload;
+          }
+        }
+      }
+
+      if (!nextData) {
+        setRefreshStatus({
+          type: 'error',
+          message: 'Risposta del server non valida: dataset palinsesto incompleto.',
+        });
+        return;
+      }
+
+      setData(nextData);
+      setRefreshStatus({
+        type: 'success',
+        message: `Palinsesto aggiornato: ${nextData.movies.length} film in ${nextData.cinemas.length} sale (${nextData.cities.length} città).`,
+      });
     } catch {
-      // Ignora errori offline
+      setRefreshStatus({
+        type: 'error',
+        message: 'Server live non raggiungibile. Avvia il server con "npm start" o "npm run serve" per aggiornare i dati.',
+      });
     } finally {
       setIsRefreshing(false);
     }
   };
 
-  // Il dialogo mantiene il focus, si chiude con Escape e ripristina il controllo di origine.
+  // Il dialogo mantiene il focus, blocca lo scroll di fondo, si chiude con Escape e ripristina il controllo di origine.
   const dialogRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
+    setShowAllModalScreenings(false);
     if (!selectedMovie) return;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
     const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const dialog = dialogRef.current;
     dialog?.focus();
@@ -445,14 +750,71 @@ export function App() {
       else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
     };
     document.addEventListener('keydown', onKeyDown);
-    return () => { document.removeEventListener('keydown', onKeyDown); previousFocus?.focus(); };
+    return () => {
+      document.removeEventListener('keydown', onKeyDown);
+      document.body.style.overflow = previousOverflow;
+      previousFocus?.focus();
+    };
   }, [selectedMovie]);
 
-  // Film in Evidenza (contestualizzati alla regione/città se selezionata)
+  // Film in Evidenza (derivati strettamente dai risultati filtrati)
   const spotlightMovies = useMemo(() => {
-    const source = filteredMovies.length >= 3 ? filteredMovies : data.movies;
-    return source.filter((m) => m.interestScore >= 88).slice(0, 3);
-  }, [filteredMovies, data.movies]);
+    const highInterest = filteredMovies.filter((m) => m.interestScore >= 88);
+    if (highInterest.length >= 3) return highInterest.slice(0, 3);
+    const seen = new Set(highInterest.map((m) => m.id));
+    const rest = filteredMovies.filter((m) => !seen.has(m.id));
+    return [...highInterest, ...rest].slice(0, 3);
+  }, [filteredMovies]);
+
+  const savedMovies = useMemo(
+    () => data.movies.filter((m) => savedMovieIds.includes(m.id)),
+    [data.movies, savedMovieIds]
+  );
+
+  const moviesByCinemaId = useMemo(() => {
+    const map = new Map<string, Movie[]>();
+    data.movies.forEach((movie) => {
+      const seenCinemaIds = new Set<string>();
+      movie.screenings.forEach((s) => {
+        if (!isWithinWindow(s.date)) return;
+        if (!seenCinemaIds.has(s.cinemaId)) {
+          seenCinemaIds.add(s.cinemaId);
+          const list = map.get(s.cinemaId) || [];
+          list.push(movie);
+          map.set(s.cinemaId, list);
+        }
+      });
+    });
+    return map;
+  }, [data.movies, windowStart, windowEnd]);
+
+  const scopedMoviesCount = useMemo(() => {
+    if (!selectedRegion) return 0;
+    return data.movies.filter((m) => m.screenings.some(matchesSelectedArea)).length;
+  }, [data.movies, selectedRegion, selectedCity, cinemaMap, windowStart, windowEnd]);
+
+  const citiesCountByRegion = useMemo(() => {
+    const map = new Map<string, number>();
+    data.cities.forEach((c) => {
+      const key = c.region.toLowerCase();
+      map.set(key, (map.get(key) || 0) + 1);
+    });
+    return map;
+  }, [data.cities]);
+
+  const filteredCinemas = useMemo(() => {
+    const q = cinemaSearchQuery.toLowerCase().trim();
+    return availableCinemas.filter((cinema) => {
+      if (cinemaTypeFilter === 'essai' && !cinema.isEssai) return false;
+      if (cinemaTypeFilter === 'multisala' && cinema.isEssai) return false;
+      if (!q) return true;
+      const hay = `${cinema.name} ${cinema.city} ${cinema.province || ''} ${cinema.region} ${cinema.neighborhood} ${cinema.circuit} ${cinema.address}`.toLowerCase();
+      return hay.includes(q);
+    });
+  }, [availableCinemas, cinemaTypeFilter, cinemaSearchQuery]);
+
+  const lastUpdatedLabel = formatLastUpdated(data.lastUpdated || data.updatedAt);
+  const currentAreaLabel = selectedCity !== 'all' ? selectedCity : selectedRegion;
 
 
   return (
@@ -462,7 +824,7 @@ export function App() {
           <button
             type="button"
             className="wordmark"
-            onClick={() => { setActiveTab('discover'); resetAllFilters(); }}
+            onClick={() => { handleTabChange('discover'); if (selectedRegion) resetAllFilters(); }}
             aria-label="CineItalia, torna al palinsesto"
           >
             <span>CINE<span className="wordmark-accent">ITALIA</span></span>
@@ -479,62 +841,173 @@ export function App() {
             </button>
           </div>
         </div>
-        <div className="navigation-band">
-          <div className="nav-inner page-width">
-            <nav className="primary-nav" aria-label="Sezioni principali">
-              <button type="button" aria-current={activeTab === 'discover' ? 'page' : undefined} onClick={() => setActiveTab('discover')}>Palinsesto</button>
-              <button type="button" aria-current={activeTab === 'authors' ? 'page' : undefined} onClick={() => setActiveTab('authors')}>Autori <span>{availableDirectors.length}</span></button>
-              <button type="button" aria-current={activeTab === 'cinemas' ? 'page' : undefined} onClick={() => setActiveTab('cinemas')}>Sale <span>{availableCinemas.length}</span></button>
-              <button type="button" aria-current={activeTab === 'saved' ? 'page' : undefined} onClick={() => setActiveTab('saved')}>Agenda <span>{savedMovieIds.length}</span></button>
-            </nav>
-            <label className="search-field header-search">
-              <Search size={17} aria-hidden="true" />
-              <span className="sr-only">Cerca film, autori o città</span>
-              <input type="search" value={searchQuery} onChange={(e) => { setSearchQuery(e.target.value); if (activeTab !== 'discover') setActiveTab('discover'); }} placeholder="Cerca film, autori, città…" />
-              {searchQuery && <button type="button" onClick={() => setSearchQuery('')} aria-label="Cancella ricerca"><X size={16} /></button>}
-            </label>
+        {selectedRegion && (
+          <div className="navigation-band">
+            <div className="nav-inner page-width">
+              <nav className="primary-nav" aria-label="Sezioni principali">
+                <button type="button" aria-current={activeTab === 'discover' ? 'page' : undefined} onClick={() => handleTabChange('discover')}>Palinsesto</button>
+                <button type="button" aria-current={activeTab === 'authors' ? 'page' : undefined} onClick={() => handleTabChange('authors')}>Autori <span>{availableDirectors.length}</span></button>
+                <button type="button" aria-current={activeTab === 'cinemas' ? 'page' : undefined} onClick={() => handleTabChange('cinemas')}>Sale <span>{availableCinemas.length}</span></button>
+                <button type="button" aria-current={activeTab === 'saved' ? 'page' : undefined} onClick={() => handleTabChange('saved')}>Agenda <span>{savedMovies.length}</span></button>
+              </nav>
+              <label className="search-field header-search">
+                <Search size={17} aria-hidden="true" />
+                <span className="sr-only">Cerca film, autori o città</span>
+                <input type="search" value={searchQuery} onChange={(e) => { setSearchQuery(e.target.value); if (activeTab !== 'discover') handleTabChange('discover'); }} placeholder="Cerca film, autori, città…" />
+                {searchQuery && <button type="button" onClick={() => setSearchQuery('')} aria-label="Cancella ricerca"><X size={16} /></button>}
+              </label>
+            </div>
           </div>
-        </div>
+        )}
       </header>
 
       <main className="page-width site-main">
+        {refreshStatus && (
+          <div
+            className={'refresh-banner' + (refreshStatus.type === 'error' ? ' is-error' : '')}
+            role={refreshStatus.type === 'error' ? 'alert' : 'status'}
+            aria-live="polite"
+          >
+            <span>{refreshStatus.message}</span>
+            <button
+              type="button"
+              onClick={() => setRefreshStatus(null)}
+              aria-label="Chiudi notifica aggiornamento"
+            >
+              <X size={15} aria-hidden="true" />
+            </button>
+          </div>
+        )}
+
+        {!selectedRegion ? (
+          <section className="region-gate" aria-labelledby="region-gate-title">
+            <div className="region-gate-header">
+              <div>
+                <p className="eyebrow">CineItalia / Selezione territorio</p>
+                <h1 id="region-gate-title">Scegli la tua regione per iniziare.</h1>
+                <p className="region-gate-subtitle">
+                  Seleziona la tua regione: vedrai solo i film, le città e le sale del territorio scelto, con la programmazione da oggi ai prossimi {MAX_DAYS_AHEAD} giorni. Potrai cambiare regione in qualsiasi momento.
+                </p>
+              </div>
+              <label className="search-field region-gate-search">
+                <Search size={16} aria-hidden="true" />
+                <span className="sr-only">Cerca regione o città</span>
+                <input
+                  type="search"
+                  value={regionGateSearch}
+                  onChange={(e) => setRegionGateSearch(e.target.value)}
+                  placeholder="Cerca regione o città…"
+                />
+                {regionGateSearch && (
+                  <button type="button" onClick={() => setRegionGateSearch('')} aria-label="Cancella ricerca regione">
+                    <X size={15} />
+                  </button>
+                )}
+              </label>
+            </div>
+
+            {(() => {
+              const rq = regionGateSearch.toLowerCase().trim();
+              const matchingCityRegions = new Set(
+                rq
+                  ? data.cities
+                      .filter((c) => c.name.toLowerCase().includes(rq) || (c.province || '').toLowerCase() === rq)
+                      .map((c) => c.region.toLowerCase())
+                  : []
+              );
+              const filteredRegions = availableRegions.filter(
+                (reg) =>
+                  !rq ||
+                  reg.name.toLowerCase().includes(rq) ||
+                  reg.macroarea.toLowerCase().includes(rq) ||
+                  matchingCityRegions.has(reg.name.toLowerCase())
+              );
+
+              if (filteredRegions.length === 0) {
+                return (
+                  <div className="empty-state">
+                    <h3>Nessuna regione trovata</h3>
+                    <p>Prova a cercare il nome della tua regione italiana oppure cancella la ricerca.</p>
+                    <button type="button" className="ink-button" onClick={() => setRegionGateSearch('')}>
+                      Mostra tutte le 20 regioni
+                    </button>
+                  </div>
+                );
+              }
+
+              return MACROAREAS.map((area) => {
+                const regs = filteredRegions.filter((r) => r.macroarea === area);
+                if (regs.length === 0) return null;
+                return (
+                  <div className="region-macro-group" key={area}>
+                    <h2 className="field-heading">{area}</h2>
+                    <div className="region-grid">
+                      {regs.map((reg) => {
+                        const cityCount = citiesCountByRegion.get(reg.name.toLowerCase()) || 0;
+                        return (
+                          <button
+                            type="button"
+                            key={reg.id}
+                            className="region-card"
+                            onClick={() => handleSelectRegion(reg.name)}
+                          >
+                            <span className="region-card-name">
+                              <MapPin size={16} aria-hidden="true" />
+                              {reg.name}
+                            </span>
+                            <span className="region-card-meta">
+                              {reg.cinemaCount} {reg.cinemaCount === 1 ? 'sala' : 'sale'} · {cityCount} {cityCount === 1 ? 'città' : 'città'}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              });
+            })()}
+          </section>
+        ) : (
+          <>
         <div className="programme-intro">
           <div>
-            <p className="eyebrow">CineItalia / Programmazione</p>
+            <p className="eyebrow">CineItalia / {currentAreaLabel}</p>
             <h1>{activeTab === 'discover' ? 'Il cinema, in sala.' : activeTab === 'authors' ? 'Gli autori in sala.' : activeTab === 'cinemas' ? 'Le sale cinematografiche.' : 'La tua agenda.'}</h1>
             {activeTab === 'discover' && <a className="programme-jump inline-link" href="#programme-title">Vai ai film e agli orari <span aria-hidden="true">↓</span></a>}
           </div>
-          <p className="intro-side">{data.movies.length} film · {data.cinemas.length} sale · {data.cities.length} città<br />Proiezioni, rassegne e appuntamenti raccolti per territorio.</p>
+          <p className="intro-side">{scopedMoviesCount} film · {availableCinemas.length} {availableCinemas.length === 1 ? 'sala' : 'sale'} · {selectedCity !== 'all' ? selectedCity : `${availableCitiesForRegion.length} città in ${selectedRegion}`}<br />Finestra: oggi – {formatDateLabel(windowEnd)} (max {MAX_DAYS_AHEAD} giorni){lastUpdatedLabel && <><br />Aggiornato al {lastUpdatedLabel}</>}</p>
         </div>
 
         {activeTab !== 'saved' && (
           <section className="geography-section" aria-label="Seleziona il territorio">
             <div className="geo-main">
-              <div className="geo-label"><MapPin size={18} aria-hidden="true" /><span>Dove andare al cinema</span></div>
+              <div className="geo-label"><MapPin size={18} aria-hidden="true" /><span>Territorio selezionato</span></div>
               <label className="field">
-                <span>Regione</span>
-                <select value={selectedRegion} onChange={(e) => {
-                  setSelectedRegion(e.target.value); setSelectedCity('all'); setCityQuickSearch(''); setSelectedCinema('all'); setSelectedNeighborhood('all');
-                }}>
-                  <option value="all">Tutta Italia · {data.cinemas.length} sale</option>
+                <span>Regione (obbligatoria)</span>
+                <select value={selectedRegion} onChange={(e) => handleSelectRegion(e.target.value)}>
                   {availableRegions.map((reg) => <option value={reg.name} key={reg.id}>{reg.name} · {reg.cinemaCount} sale</option>)}
                 </select>
               </label>
               <label className="field">
                 <span>Città</span>
                 <select value={selectedCity} onChange={(e) => handleSelectCity(e.target.value)}>
-                  <option value="all">Tutte le città · {availableCitiesForRegion.length}</option>
+                  <option value="all">Tutte in {selectedRegion} · {availableCitiesForRegion.length}</option>
                   {availableCitiesForRegion.map((city) => <option key={city.name} value={city.name}>{city.name}{city.province ? ' (' + city.province + ')' : ''} · {city.cinemaCount} sale</option>)}
                 </select>
               </label>
-              {(selectedRegion !== 'all' || selectedCity !== 'all') && (
-                <button type="button" className="reset-link geo-reset" onClick={() => {
-                  setSelectedRegion('all'); setSelectedCity('all'); setCityQuickSearch(''); setSelectedCinema('all'); setSelectedNeighborhood('all');
-                }}>Tutta Italia <X size={14} aria-hidden="true" /></button>
-              )}
+              <div className="geo-actions">
+                {selectedCity !== 'all' && (
+                  <button type="button" className="reset-link" onClick={() => handleSelectCity('all')}>
+                    Tutte in {selectedRegion} <X size={14} aria-hidden="true" />
+                  </button>
+                )}
+                <button type="button" className="text-action" onClick={handleChangeRegion}>
+                  Cambia regione
+                </button>
+              </div>
             </div>
             <details className="geo-disclosure">
-              <summary>Esplora capoluoghi, comuni e province <ChevronDown size={16} aria-hidden="true" /></summary>
+              <summary>Esplora comuni e province in {selectedRegion} <ChevronDown size={16} aria-hidden="true" /></summary>
               <div className="geo-browser">
                 <div className="geo-browser-top">
                   <label className="search-field geo-search">
@@ -543,21 +1016,16 @@ export function App() {
                     <input type="search" value={cityQuickSearch} onChange={(e) => setCityQuickSearch(e.target.value)} placeholder="Filtra città o provincia…" />
                     {cityQuickSearch && <button type="button" onClick={() => setCityQuickSearch('')} aria-label="Cancella ricerca città"><X size={15} /></button>}
                   </label>
-                  {selectedRegion === 'all' && !cityQuickSearch && (
-                    <button type="button" className="text-action" aria-pressed={showAllNationalCities} onClick={() => setShowAllNationalCities(!showAllNationalCities)}>
-                      {showAllNationalCities ? 'Solo capoluoghi' : 'Mostra tutti i comuni (' + availableCitiesForRegion.length + ')'}
-                    </button>
-                  )}
                 </div>
                 <div className="city-index">
-                  <button type="button" className={selectedCity === 'all' ? 'is-selected' : ''} aria-pressed={selectedCity === 'all'} onClick={() => handleSelectCity('all')}>{selectedRegion === 'all' ? 'Tutti i comuni' : 'Tutte in ' + selectedRegion}</button>
+                  <button type="button" className={selectedCity === 'all' ? 'is-selected' : ''} aria-pressed={selectedCity === 'all'} onClick={() => handleSelectCity('all')}>Tutte in {selectedRegion}</button>
                   {displayedCitiesInGeoBar.map((city) => (
                     <button type="button" key={city.name} className={selectedCity.toLowerCase() === city.name.toLowerCase() ? 'is-selected' : ''} aria-pressed={selectedCity.toLowerCase() === city.name.toLowerCase()} title={city.name + ' (' + city.region + ') · ' + city.cinemaCount + ' sale, ' + city.screeningCount + ' spettacoli'} onClick={() => handleSelectCity(city.name)}>
                       {city.name} <small>{city.province || city.cinemaCount}</small>
                     </button>
                   ))}
                 </div>
-                <p className="subtle-note">{availableRegions.length} regioni · {availableCitiesForRegion.length} comuni disponibili nell'area selezionata.</p>
+                <p className="subtle-note">{availableCitiesForRegion.length} comuni disponibili in {selectedRegion}.</p>
               </div>
             </details>
           </section>
@@ -614,6 +1082,12 @@ export function App() {
                       <option value="all">Tutte le sale ({availableCinemas.length})</option>
                       {availableCinemas.map((c) => <option key={c.id} value={c.id}>{c.name} ({c.city})</option>)}
                     </select></label>
+                    {availableNeighborhoods.length > 1 && (
+                      <label className="field"><span>Quartiere / zona</span><select value={selectedNeighborhood} onChange={(e) => setSelectedNeighborhood(e.target.value)}>
+                        <option value="all">Tutti i quartieri ({availableNeighborhoods.length})</option>
+                        {availableNeighborhoods.map((n) => <option key={n} value={n}>{n}</option>)}
+                      </select></label>
+                    )}
                     <label className="field"><span>Ordina per</span><select value={sortBy} onChange={(e) => setSortBy(e.target.value as typeof sortBy)}>
                       <option value="interest">Interesse</option>
                       <option value="rating">Voto della critica</option>
@@ -621,18 +1095,18 @@ export function App() {
                       <option value="showtimes">Numero di proiezioni</option>
                     </select></label>
                   </div>
-                  <div className="filter-footer"><p>{filteredMovies.length} film trovati{selectedCity !== 'all' ? ' a ' + selectedCity : selectedRegion !== 'all' ? ' in ' + selectedRegion : ' in Italia'}</p><button type="button" className="reset-link" onClick={resetAllFilters}>Azzera tutti i filtri ({activeFiltersCount}) <X size={14} aria-hidden="true" /></button></div>
+                  <div className="filter-footer"><p>{filteredMovies.length} film trovati{selectedCity !== 'all' ? ' a ' + selectedCity : ' in ' + selectedRegion}</p><button type="button" className="reset-link" onClick={resetAllFilters}>Azzera tutti i filtri ({activeFiltersCount}) <X size={14} aria-hidden="true" /></button></div>
                 </div>
               </details>
               {activeFiltersCount > 0 && (
                 <div className="active-filter-line">
                   <span>{activeFiltersCount} {activeFiltersCount === 1 ? 'filtro attivo' : 'filtri attivi'}</span>
-                  {selectedRegion !== 'all' && <span>Regione: {selectedRegion}</span>}
                   {selectedCity !== 'all' && <span>Città: {selectedCity}</span>}
                   {selectedDate !== 'all' && <span>Data: {formatDateLabel(selectedDate)}</span>}
                   {selectedDirector !== 'all' && <span>Autore: {selectedDirector}</span>}
                   {selectedCategory !== 'all' && <span>Categoria: {selectedCategory}</span>}
                   {selectedCinema !== 'all' && <span>Sala: {cinemaMap.get(selectedCinema)?.name || selectedCinema}</span>}
+                  {selectedNeighborhood !== 'all' && <span>Quartiere: {selectedNeighborhood}</span>}
                   {timeSlot !== 'all' && <span>Orario: {timeSlot === 'afternoon' ? 'Pomeriggio' : timeSlot === 'evening' ? 'Sera' : 'Seconda serata'}</span>}
                   {onlyInteresting && <span>Interesse 85+</span>}
                   {onlyVO && <span>Versione originale (V.O.S.)</span>}
@@ -646,12 +1120,13 @@ export function App() {
 
             {spotlightMovies.length > 0 && !searchQuery && selectedDirector === 'all' && selectedCategory === 'all' && (
               <section className="spotlight-section" aria-labelledby="spotlight-title">
-                <div className="section-heading compact"><div><p className="eyebrow">Dal programma</p><h2 id="spotlight-title">In evidenza</h2></div><p>Tre titoli dal palinsesto{selectedCity !== 'all' ? ' di ' + selectedCity : selectedRegion !== 'all' ? ' di ' + selectedRegion : ' nazionale'}</p></div>
+                <div className="section-heading compact"><div><p className="eyebrow">Dal programma</p><h2 id="spotlight-title">In evidenza</h2></div><p>{spotlightMovies.length} {spotlightMovies.length === 1 ? 'titolo' : 'titoli'} dal palinsesto di {currentAreaLabel}</p></div>
                 <p className="scroll-hint spotlight-scroll-hint" aria-hidden="true">Scorri per scoprire tutti i titoli <span>→</span></p>
                 <div className="spotlight-grid" role="region" aria-label="Film in evidenza, scorri orizzontalmente" tabIndex={0}>
                   {spotlightMovies.slice(0, 3).map((m, index) => {
-                    const firstScreening = m.screenings[0];
+                    const firstScreening = m.filteredScreenings?.[0];
                     const cinema = firstScreening ? cinemaMap.get(firstScreening.cinemaId) : null;
+                    const spotlightCities = getScopedCities(m.filteredScreenings || []);
                     return (
                       <article className="spotlight-item" key={m.id}>
                         <button type="button" className="spotlight-poster poster-link" onClick={() => setSelectedMovie(m)} aria-label={'Dettagli di ' + m.title}>
@@ -663,7 +1138,7 @@ export function App() {
                           <h3><button type="button" onClick={() => setSelectedMovie(m)}>{m.title}</button></h3>
                           <p className="byline">{m.director} · {m.year}</p>
                           <p className="spotlight-description">{m.whyInteresting}</p>
-                          <p className="availability-note">{m.cities.join(', ')}{cinema ? ' · ' + cinema.name : ''}</p>
+                          <p className="availability-note">{spotlightCities.join(', ')}{cinema ? ' · ' + cinema.name : ''}</p>
                           <button type="button" className="inline-link" onClick={() => setSelectedMovie(m)}>Orari e dettagli <ChevronRight size={15} aria-hidden="true" /></button>
                         </div>
                       </article>
@@ -674,9 +1149,9 @@ export function App() {
             )}
 
             <section className="programme-results" aria-labelledby="programme-title">
-              <div className="section-heading"><div><p className="eyebrow">Programma / Film</p><h2 id="programme-title">Tutti i film <span className="heading-count">{filteredMovies.length}</span></h2></div><p>{selectedDate === 'all' ? 'Tutte le date' : formatDateLabel(selectedDate)} · {selectedCity !== 'all' ? selectedCity : selectedRegion !== 'all' ? selectedRegion : 'Italia'}</p></div>
+              <div className="section-heading"><div><p className="eyebrow">Programma / Film</p><h2 id="programme-title">Tutti i film <span className="heading-count">{filteredMovies.length}</span></h2></div><p>{selectedDate === 'all' ? 'Tutte le date' : formatDateLabel(selectedDate)} · {currentAreaLabel}</p></div>
               {filteredMovies.length === 0 ? (
-                <div className="empty-state"><h3>Nessun film trovato</h3><p>Modifica l'area, il giorno oppure i filtri per consultare le altre proiezioni.</p><button type="button" className="ink-button" onClick={resetAllFilters}>Mostra tutti i film in Italia</button></div>
+                <div className="empty-state"><h3>Nessun film trovato</h3><p>Modifica la città, il giorno oppure i filtri per consultare le altre proiezioni in {selectedRegion}.</p><button type="button" className="ink-button" onClick={resetAllFilters}>Azzera i filtri in {selectedRegion}</button></div>
               ) : (
                 <div className="movie-list">
                   {filteredMovies.map((movie) => {
@@ -684,6 +1159,7 @@ export function App() {
                     const isDirectorFollowed = followedDirectors.some((d) => movie.director.toLowerCase().includes(d.toLowerCase()));
                     const screeningsByCinema = new Map<string, Screening[]>();
                     movie.filteredScreenings.forEach((s) => { const list = screeningsByCinema.get(s.cinemaId) || []; list.push(s); screeningsByCinema.set(s.cinemaId, list); });
+                    const scopedCities = getScopedCities(movie.filteredScreenings);
                     return (
                       <article className="movie-entry" key={movie.id}>
                         <button type="button" className="movie-poster poster-link" onClick={() => setSelectedMovie(movie)} aria-label={'Dettagli di ' + movie.title}>
@@ -700,11 +1176,11 @@ export function App() {
                           </div>
                           <p className="movie-synopsis">{movie.whyInteresting || movie.synopsis}</p>
                           <div className="movie-tags">
-                            {movie.screenings.some((s) => s.isOriginalLanguage) && <span>V.O.S.</span>}
+                            {movie.filteredScreenings.some((s) => s.isOriginalLanguage) && <span>V.O.S.</span>}
                             {movie.categories.slice(0, 2).map((cat) => <button type="button" key={cat} onClick={(e) => { e.stopPropagation(); setSelectedCategory(cat); }}>{cat}</button>)}
                             <span className="score-note">Interesse {movie.interestScore}/100</span>
                           </div>
-                          <div className="city-links"><span>In sala:</span>{movie.cities.slice(0, 4).map((city) => <button type="button" key={city} onClick={(e) => { e.stopPropagation(); handleSelectCity(city); }}>{city}</button>)}{movie.cities.length > 4 && <span>+{movie.cities.length - 4} altre città</span>}</div>
+                          <div className="city-links"><span>In sala:</span>{scopedCities.slice(0, 4).map((city) => <button type="button" key={city} onClick={(e) => { e.stopPropagation(); handleSelectCity(city); }}>{city}</button>)}{scopedCities.length > 4 && <span>+{scopedCities.length - 4} altre città</span>}</div>
                         </div>
                         <div className="screening-column">
                           <div className="screening-heading"><strong>Proiezioni</strong><span>{screeningsByCinema.size} {screeningsByCinema.size === 1 ? 'sala' : 'sale'}</span></div>
@@ -715,18 +1191,31 @@ export function App() {
                               <div className="screening-group" key={cinemaId}>
                                 <p className="screening-cinema">{cinema?.name || cinemaId}<small>{cityName}</small></p>
                                 <div className="showtime-links">
-                                  {shows.slice(0, 4).map((s) => (
-                                    <a key={s.id} href={s.bookingUrl} target="_blank" rel="noopener noreferrer" title={formatDateLabel(s.date) + ' - ' + s.hall + ' (' + s.city + ')'} className="showtime-link">
-                                      {selectedDate === 'all' && <small>{s.date.slice(8, 10)}/{s.date.slice(5, 7)}</small>}
-                                      <strong>{s.time}</strong>{s.isOriginalLanguage && <em>V.O.</em>}
-                                    </a>
-                                  ))}
+                                  {shows.slice(0, 4).map((s) => {
+                                    const bookingHref = getSafeExternalUrl(s.bookingUrl, cinema?.website);
+                                    const labelTitle = `${formatDateLabel(s.date)} - ${s.hall} (${s.city})`;
+                                    const content = (
+                                      <>
+                                        {selectedDate === 'all' && <small>{s.date.slice(8, 10)}/{s.date.slice(5, 7)}</small>}
+                                        <strong>{s.time}</strong>{s.isOriginalLanguage && <em>V.O.</em>}
+                                      </>
+                                    );
+                                    return bookingHref ? (
+                                      <a key={s.id} href={bookingHref} target="_blank" rel="noopener noreferrer" title={labelTitle} className="showtime-link">
+                                        {content}
+                                      </a>
+                                    ) : (
+                                      <span key={s.id} title={`${labelTitle} · Prenotazione non disponibile`} className="showtime-link is-disabled">
+                                        {content}
+                                      </span>
+                                    );
+                                  })}
                                   {shows.length > 4 && <span className="showtime-extra">+{shows.length - 4} altri</span>}
                                 </div>
                               </div>
                             );
                           })}
-                          <button type="button" className="inline-link all-showtimes" onClick={() => setSelectedMovie(movie)}>Tutti gli spettacoli <ChevronRight size={15} aria-hidden="true" /></button>
+                          <button type="button" className="inline-link all-showtimes" onClick={() => setSelectedMovie(movie)}>Tutti gli spettacoli ({movie.filteredScreenings.length}) <ChevronRight size={15} aria-hidden="true" /></button>
                         </div>
                       </article>
                     );
@@ -746,8 +1235,12 @@ export function App() {
                 return (
                   <article className="directory-item" key={dir.name}>
                     <div className="directory-top"><div><p className="eyebrow">Autore · {dir.movies.length} {dir.movies.length === 1 ? 'film' : 'film'}</p><h3>{dir.name}</h3></div><button type="button" className="follow-button" aria-pressed={isFollowed} onClick={() => toggleFollowDirector(dir.name)}>{isFollowed ? 'Seguito ✓' : '+ Segui'}</button></div>
-                    <div className="directory-films">{dir.movies.map((m) => <div key={m.id} className="directory-film"><button type="button" onClick={() => setSelectedMovie(m)}>{m.title}</button><span>{m.cities.join(', ')} · {m.screenings.length} orari</span></div>)}</div>
-                    <button type="button" className="inline-link directory-footer" onClick={() => { setSelectedDirector(dir.name); setActiveTab('discover'); }}>Vedi il programma di {dir.name} <ChevronRight size={15} aria-hidden="true" /></button>
+                    <div className="directory-films">{dir.movies.map((m) => {
+                      const scoped = getScopedScreenings(m);
+                      const scopedCities = getScopedCities(scoped);
+                      return <div key={m.id} className="directory-film"><button type="button" onClick={() => setSelectedMovie(m)}>{m.title}</button><span>{scopedCities.join(', ')} · {scoped.length} {scoped.length === 1 ? 'orario' : 'orari'}</span></div>;
+                    })}</div>
+                    <button type="button" className="inline-link directory-footer" onClick={() => { setSelectedDirector(dir.name); handleTabChange('discover'); }}>Vedi il programma di {dir.name} <ChevronRight size={15} aria-hidden="true" /></button>
                   </article>
                 );
               })}
@@ -757,7 +1250,7 @@ export function App() {
 
         {activeTab === 'cinemas' && (
           <section className="directory-section">
-            <div className="section-heading"><div><p className="eyebrow">Indice / Sale</p><h2>Cinema e sale <span className="heading-count">{availableCinemas.length}</span></h2></div><p>{selectedCity !== 'all' ? 'Sale attive a ' + selectedCity : selectedRegion !== 'all' ? 'Sale attive in ' + selectedRegion : data.cinemas.length + ' sale in ' + data.cities.length + ' comuni'}</p></div>
+            <div className="section-heading"><div><p className="eyebrow">Indice / Sale</p><h2>Cinema e sale <span className="heading-count">{filteredCinemas.length}</span></h2></div><p>{selectedCity !== 'all' ? 'Sale attive a ' + selectedCity : 'Sale attive in ' + selectedRegion}</p></div>
             <div className="cinema-controls">
               <div className="filter-choices" role="group" aria-label="Tipologia di sala">
                 <button type="button" aria-pressed={cinemaTypeFilter === 'all'} onClick={() => setCinemaTypeFilter('all')}>Tutte ({availableCinemas.length})</button>
@@ -766,111 +1259,213 @@ export function App() {
               </div>
               <label className="search-field cinema-search"><Search size={16} aria-hidden="true" /><span className="sr-only">Cerca sale per nome, indirizzo o circuito</span><input type="search" value={cinemaSearchQuery} onChange={(e) => setCinemaSearchQuery(e.target.value)} placeholder="Nome, indirizzo, circuito…" />{cinemaSearchQuery && <button type="button" aria-label="Cancella ricerca sala" onClick={() => setCinemaSearchQuery('')}><X size={15} /></button>}</label>
             </div>
-            <div className="directory-grid cinemas-grid">
-              {availableCinemas.filter((cinema) => {
-                if (cinemaTypeFilter === 'essai' && !cinema.isEssai) return false;
-                if (cinemaTypeFilter === 'multisala' && cinema.isEssai) return false;
-                if (!cinemaSearchQuery.trim()) return true;
-                const q = cinemaSearchQuery.toLowerCase().trim();
-                const hay = (cinema.name + ' ' + cinema.city + ' ' + (cinema.province || '') + ' ' + cinema.region + ' ' + cinema.neighborhood + ' ' + cinema.circuit + ' ' + cinema.address).toLowerCase();
-                return hay.includes(q);
-              }).map((cinema) => {
-                const moviesInCinema = data.movies.filter((m) => m.screenings.some((s) => s.cinemaId === cinema.id));
-                return (
-                  <article className="directory-item cinema-entry" key={cinema.id}>
-                    <p className="eyebrow">{cinema.isEssai ? "Cinema d'essai / cultura" : 'Multisala'}{cinema.isRegionalCapital ? ' · Capoluogo regionale' : cinema.isProvincialCapital ? ' · Capoluogo provinciale' : ''}</p>
-                    <h3>{cinema.name}</h3>
-                    <p className="cinema-location">{cinema.city}{cinema.province ? ' (' + cinema.province + ')' : ''} · {cinema.region}</p>
-                    <p className="cinema-address">{cinema.address}<br />{cinema.neighborhood} · {cinema.circuit}</p>
-                    {moviesInCinema.length > 0 && <div className="cinema-lineup"><p className="field-heading">In programma · {moviesInCinema.length} film</p>{moviesInCinema.slice(0, 4).map((m) => <button type="button" key={m.id} onClick={() => setSelectedMovie(m)}>{m.title}</button>)}</div>}
-                    <div className="cinema-footer">
-                      <button type="button" className="inline-link" onClick={() => { handleSelectCity(cinema.city); setSelectedCinema(cinema.id); setActiveTab('discover'); }}>Vedi programmazione <ChevronRight size={15} aria-hidden="true" /></button>
-                      {cinema.website && <a href={cinema.website} target="_blank" rel="noopener noreferrer" aria-label={'Sito web di ' + cinema.name} title="Sito del cinema"><ExternalLink size={17} /></a>}
-                    </div>
-                  </article>
-                );
-              })}
-            </div>
+            {filteredCinemas.length === 0 ? (
+              <div className="empty-state">
+                <h3>Nessuna sala trovata</h3>
+                <p>Nessun cinema corrisponde ai criteri selezionati in {currentAreaLabel}.</p>
+                <button
+                  type="button"
+                  className="ink-button"
+                  onClick={() => {
+                    setCinemaSearchQuery('');
+                    setCinemaTypeFilter('all');
+                    setSelectedCity('all');
+                  }}
+                >
+                  Mostra tutte le sale in {selectedRegion}
+                </button>
+              </div>
+            ) : (
+              <div className="directory-grid cinemas-grid">
+                {filteredCinemas.map((cinema) => {
+                  const moviesInCinema = moviesByCinemaId.get(cinema.id) || [];
+                  const cinemaUrl = getSafeExternalUrl(cinema.website);
+                  return (
+                    <article className="directory-item cinema-entry" key={cinema.id}>
+                      <p className="eyebrow">{cinema.isEssai ? "Cinema d'essai / cultura" : 'Multisala'}{cinema.isRegionalCapital ? ' · Capoluogo regionale' : cinema.isProvincialCapital ? ' · Capoluogo provinciale' : ''}</p>
+                      <h3>{cinema.name}</h3>
+                      <p className="cinema-location">{cinema.city}{cinema.province ? ' (' + cinema.province + ')' : ''} · {cinema.region}</p>
+                      <p className="cinema-address">{cinema.address}<br />{cinema.neighborhood} · {cinema.circuit}</p>
+                      {moviesInCinema.length > 0 && <div className="cinema-lineup"><p className="field-heading">In programma · {moviesInCinema.length} film</p>{moviesInCinema.slice(0, 4).map((m) => <button type="button" key={m.id} onClick={() => setSelectedMovie(m)}>{m.title}</button>)}</div>}
+                      <div className="cinema-footer">
+                        <button type="button" className="inline-link" onClick={() => { handleSelectCity(cinema.city); setSelectedCinema(cinema.id); handleTabChange('discover'); }}>Vedi programmazione <ChevronRight size={15} aria-hidden="true" /></button>
+                        {cinemaUrl && <a href={cinemaUrl} target="_blank" rel="noopener noreferrer" aria-label={'Sito web di ' + cinema.name} title="Sito del cinema"><ExternalLink size={17} /></a>}
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            )}
           </section>
         )}
 
         {activeTab === 'saved' && (
           <section className="agenda-section">
-            <div className="section-heading"><div><p className="eyebrow">Raccolta personale / Agenda</p><h2>Da vedere e da seguire</h2></div><p>I film che hai salvato e gli autori che segui.</p></div>
+            <div className="section-heading"><div><p className="eyebrow">Raccolta personale / Agenda</p><h2>Da vedere e da seguire</h2></div><p>Area attiva: {currentAreaLabel} · <button type="button" className="text-action" onClick={handleChangeRegion}>Cambia regione</button></p></div>
             <section className="agenda-group" aria-labelledby="saved-title">
-              <div className="section-inline-heading"><h3 id="saved-title">Film salvati <span className="heading-count">{savedMovieIds.length}</span></h3></div>
-              {savedMovieIds.length === 0 ? <div className="empty-state"><p>Non hai ancora salvato film. Usa il cuore accanto a un titolo per aggiungerlo qui.</p></div> : <div className="agenda-list">{data.movies.filter((m) => savedMovieIds.includes(m.id)).map((m) => (
-                <article className="agenda-item" key={m.id}>
-                  <button type="button" className="agenda-poster poster-link" onClick={() => setSelectedMovie(m)} aria-label={'Dettagli di ' + m.title}>
-                    {m.posterUrl && <img loading="lazy" src={m.posterUrl} alt={'Locandina di ' + m.title} onError={(event) => { event.currentTarget.hidden = true; }} />}
-                    <span className={'poster-empty' + (m.posterUrl ? ' poster-fallback' : '')}><Film size={19} aria-hidden="true" /> Locandina non disponibile</span>
-                  </button>
-                  <div><h4><button type="button" onClick={() => setSelectedMovie(m)}>{m.title}</button></h4><p>{m.director}</p><small>{m.cities.join(', ')} · {m.screenings.length} proiezioni</small></div>
-                  <button type="button" className="save-control is-saved" aria-label={'Rimuovi ' + m.title + " dall'agenda"} onClick={(e) => toggleSavedMovie(m.id, e)}><X size={18} /></button>
-                </article>
-              ))}</div>}
+              <div className="section-inline-heading"><h3 id="saved-title">Film salvati <span className="heading-count">{savedMovies.length}</span></h3></div>
+              {savedMovies.length === 0 ? <div className="empty-state"><p>Non hai ancora salvato film. Usa il cuore accanto a un titolo per aggiungerlo qui.</p></div> : <div className="agenda-list">{savedMovies.map((m) => {
+                const scoped = getScopedScreenings(m);
+                const scopedCities = getScopedCities(scoped);
+                return (
+                  <article className="agenda-item" key={m.id}>
+                    <button type="button" className="agenda-poster poster-link" onClick={() => setSelectedMovie(m)} aria-label={'Dettagli di ' + m.title}>
+                      {m.posterUrl && <img loading="lazy" src={m.posterUrl} alt={'Locandina di ' + m.title} onError={(event) => { event.currentTarget.hidden = true; }} />}
+                      <span className={'poster-empty' + (m.posterUrl ? ' poster-fallback' : '')}><Film size={19} aria-hidden="true" /> Locandina non disponibile</span>
+                    </button>
+                    <div><h4><button type="button" onClick={() => setSelectedMovie(m)}>{m.title}</button></h4><p>{m.director}</p><small>{scoped.length > 0 ? `${scopedCities.join(', ')} · ${scoped.length} ${scoped.length === 1 ? 'proiezione' : 'proiezioni'}` : `Nessuna proiezione in ${currentAreaLabel} nei prossimi ${MAX_DAYS_AHEAD} giorni`}</small></div>
+                    <button type="button" className="save-control is-saved" aria-label={'Rimuovi ' + m.title + " dall'agenda"} onClick={(e) => toggleSavedMovie(m.id, e)}><X size={18} /></button>
+                  </article>
+                );
+              })}</div>}
             </section>
             <section className="agenda-group" aria-labelledby="followed-title">
               <div className="section-inline-heading"><h3 id="followed-title">Autori seguiti <span className="heading-count">{followedDirectors.length}</span></h3></div>
               <div className="followed-list">{followedDirectors.map((d) => <span key={d}>{d}<button type="button" aria-label={'Non seguire più ' + d} onClick={() => toggleFollowDirector(d)}><X size={14} /></button></span>)}</div>
-              <div className="directory-grid followed-movies">{data.movies.filter((m) => followedDirectors.some((d) => m.director.toLowerCase().includes(d.toLowerCase()))).map((m) => (
-                <article className="directory-item" key={m.id}><p className="eyebrow">Autore seguito · {m.director}</p><h3><button type="button" onClick={() => setSelectedMovie(m)}>{m.title}</button></h3><p className="movie-synopsis">{m.whyInteresting}</p><p className="availability-note">In sala a {m.cities.join(', ')}</p></article>
-              ))}</div>
+              {(() => {
+                const followedInArea = data.movies
+                  .map((m) => ({ movie: m, scoped: getScopedScreenings(m) }))
+                  .filter(({ movie, scoped }) =>
+                    scoped.length > 0 &&
+                    followedDirectors.some((d) => movie.director.toLowerCase().includes(d.toLowerCase()))
+                  );
+                return followedInArea.length === 0 ? (
+                  <div className="empty-state">
+                    <p>Nessun film degli autori seguiti in programmazione in {currentAreaLabel} nei prossimi {MAX_DAYS_AHEAD} giorni.</p>
+                  </div>
+                ) : (
+                  <div className="directory-grid followed-movies">
+                    {followedInArea.map(({ movie: m, scoped }) => (
+                      <article className="directory-item" key={m.id}>
+                        <p className="eyebrow">Autore seguito · {m.director}</p>
+                        <h3><button type="button" onClick={() => setSelectedMovie(m)}>{m.title}</button></h3>
+                        <p className="movie-synopsis">{m.whyInteresting}</p>
+                        <p className="availability-note">In sala a {getScopedCities(scoped).join(', ')}</p>
+                      </article>
+                    ))}
+                  </div>
+                );
+              })()}
             </section>
           </section>
         )}
+          </>
+        )}
       </main>
 
-      {selectedMovie && (
-        <div className="modal-scrim" onMouseDown={(e) => { if (e.target === e.currentTarget) setSelectedMovie(null); }}>
-          <div ref={dialogRef} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="detail-title" className="film-dialog">
-            <div className="dialog-topbar"><span className="eyebrow">Scheda film / Programmazione</span><button type="button" className="dialog-close" onClick={() => setSelectedMovie(null)} aria-label="Chiudi i dettagli del film"><X size={23} /></button></div>
-            <div className="dialog-content">
-              <div className="dialog-film-intro">
-                <div className="dialog-poster poster-link" aria-label={'Locandina di ' + selectedMovie.title}>
-                  {selectedMovie.posterUrl && <img src={selectedMovie.posterUrl} alt={'Locandina di ' + selectedMovie.title} onError={(event) => { event.currentTarget.hidden = true; }} />}
-                  <span className={'poster-empty' + (selectedMovie.posterUrl ? ' poster-fallback' : '')}><Film size={21} aria-hidden="true" /> Locandina non disponibile</span>
+      {selectedMovie && (() => {
+        const primaryModalDirector = selectedMovie.director.split(',')[0].trim();
+        const isModalDirectorFollowed = followedDirectors.some(
+          (d) =>
+            d.toLowerCase() === primaryModalDirector.toLowerCase() ||
+            selectedMovie.director.toLowerCase().includes(d.toLowerCase())
+        );
+        const areaScreenings = getScopedScreenings(selectedMovie);
+        const modalCities = getScopedCities(areaScreenings);
+        const hasFilteredScreenings = Boolean(
+          selectedMovie.filteredScreenings &&
+          selectedMovie.filteredScreenings.length > 0 &&
+          selectedMovie.filteredScreenings.length < areaScreenings.length
+        );
+        const displayedModalScreenings =
+          hasFilteredScreenings && !showAllModalScreenings
+            ? selectedMovie.filteredScreenings!
+            : areaScreenings;
+        const safeTrailerUrl = getSafeExternalUrl(selectedMovie.trailerUrl);
+
+        return (
+          <div className="modal-scrim" onMouseDown={(e) => { if (e.target === e.currentTarget) setSelectedMovie(null); }}>
+            <div ref={dialogRef} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="detail-title" className="film-dialog">
+              <div className="dialog-topbar"><span className="eyebrow">Scheda film / Programmazione</span><button type="button" className="dialog-close" onClick={() => setSelectedMovie(null)} aria-label="Chiudi i dettagli del film"><X size={23} /></button></div>
+              <div className="dialog-content">
+                <div className="dialog-film-intro">
+                  <div className="dialog-poster poster-link" aria-label={'Locandina di ' + selectedMovie.title}>
+                    {selectedMovie.posterUrl && <img src={selectedMovie.posterUrl} alt={'Locandina di ' + selectedMovie.title} onError={(event) => { event.currentTarget.hidden = true; }} />}
+                    <span className={'poster-empty' + (selectedMovie.posterUrl ? ' poster-fallback' : '')}><Film size={21} aria-hidden="true" /> Locandina non disponibile</span>
+                  </div>
+                  <div>
+                    <p className="eyebrow">{selectedMovie.series || 'In programmazione'}</p>
+                    <h2 id="detail-title">{selectedMovie.title}</h2>
+                    <p className="movie-credit-line">{selectedMovie.director} · {selectedMovie.year} · {selectedMovie.runtime} min</p>
+                    <p className="dialog-original">Titolo originale: {selectedMovie.originalTitle} · {selectedMovie.country}</p>
+                    <div className="dialog-metrics"><span>Interesse {selectedMovie.interestScore}/100</span><span>Critica {selectedMovie.rating}/10</span></div>
+                    <button
+                      type="button"
+                      className="inline-link"
+                      aria-pressed={isModalDirectorFollowed}
+                      onClick={() => {
+                        if (isModalDirectorFollowed) {
+                          setFollowedDirectors((prev) =>
+                            prev.filter(
+                              (d) =>
+                                d.toLowerCase() !== primaryModalDirector.toLowerCase() &&
+                                !selectedMovie.director.toLowerCase().includes(d.toLowerCase())
+                            )
+                          );
+                        } else {
+                          toggleFollowDirector(primaryModalDirector);
+                        }
+                      }}
+                    >
+                      {isModalDirectorFollowed ? 'Autore seguito ✓' : '+ Segui questo autore'}
+                    </button>
+                  </div>
                 </div>
-                <div>
-                  <p className="eyebrow">{selectedMovie.series || 'In programmazione'}</p>
-                  <h2 id="detail-title">{selectedMovie.title}</h2>
-                  <p className="movie-credit-line">{selectedMovie.director} · {selectedMovie.year} · {selectedMovie.runtime} min</p>
-                  <p className="dialog-original">Titolo originale: {selectedMovie.originalTitle} · {selectedMovie.country}</p>
-                  <div className="dialog-metrics"><span>Interesse {selectedMovie.interestScore}/100</span><span>Critica {selectedMovie.rating}/10</span></div>
-                  <button type="button" className="inline-link" aria-pressed={followedDirectors.includes(selectedMovie.director)} onClick={() => toggleFollowDirector(selectedMovie.director)}>{followedDirectors.includes(selectedMovie.director) ? 'Autore seguito ✓' : '+ Segui questo autore'}</button>
-                </div>
-              </div>
-              <div className="dialog-body">
-                <p className="field-heading">Perché vederlo</p><p>{selectedMovie.whyInteresting}</p>
-                <p className="dialog-synopsis">{selectedMovie.synopsis}</p>
-                {selectedMovie.awards.length > 0 && <div className="dialog-awards">{selectedMovie.awards.map((award) => <span key={award}>{award}</span>)}</div>}
-                <div className="dialog-cities"><span>Disponibile a</span>{selectedMovie.cities.map((city) => <button type="button" key={city} onClick={() => { handleSelectCity(city); setSelectedMovie(null); }}>{city}</button>)}</div>
-                {selectedMovie.trailerUrl && <a className="outline-link" href={selectedMovie.trailerUrl} target="_blank" rel="noopener noreferrer"><Play size={16} aria-hidden="true" /> Guarda il trailer ufficiale <ExternalLink size={15} aria-hidden="true" /></a>}
-                <div className="dialog-schedule">
-                  <div className="section-heading compact"><div><p className="eyebrow">Calendario / Prenotazioni</p><h3>Tutti gli spettacoli <span className="heading-count">{selectedMovie.screenings.length}</span></h3></div></div>
-                  {Array.from(new Set(selectedMovie.screenings.map((s) => s.city))).map((city) => {
-                    const cityScreenings = selectedMovie.screenings.filter((s) => s.city === city);
-                    return <section key={city} className="dialog-city-group"><h4>{city} <span>{cityScreenings.length} {cityScreenings.length === 1 ? 'proiezione' : 'proiezioni'}</span></h4>{cityScreenings.map((s) => {
-                      const cinema = cinemaMap.get(s.cinemaId);
-                      return <div className="dialog-show" key={s.id}>
-                        <div><strong>{formatDateLabel(s.date)} · {s.time}</strong><p>{cinema?.name || s.cinemaName || s.cinemaId} · {s.hall}</p>{(s.isOriginalLanguage || s.specialEvent) && <small>{s.isOriginalLanguage ? 'V.O.S. ' : ''}{s.specialEvent}</small>}</div>
-                        <a href={s.bookingUrl} target="_blank" rel="noopener noreferrer" className="ticket-link">Biglietti <ExternalLink size={14} aria-hidden="true" /></a>
-                      </div>;
-                    })}</section>;
-                  })}
+                <div className="dialog-body">
+                  <p className="field-heading">Perché vederlo</p><p>{selectedMovie.whyInteresting}</p>
+                  <p className="dialog-synopsis">{selectedMovie.synopsis}</p>
+                  {selectedMovie.awards.length > 0 && <div className="dialog-awards">{selectedMovie.awards.map((award) => <span key={award}>{award}</span>)}</div>}
+                  {modalCities.length > 0 && (
+                    <div className="dialog-cities"><span>Disponibile in {selectedRegion}</span>{modalCities.map((city) => <button type="button" key={city} onClick={() => { handleSelectCity(city); handleTabChange('discover'); setSelectedMovie(null); }}>{city}</button>)}</div>
+                  )}
+                  {safeTrailerUrl && <a className="outline-link" href={safeTrailerUrl} target="_blank" rel="noopener noreferrer"><Play size={16} aria-hidden="true" /> Guarda il trailer ufficiale <ExternalLink size={15} aria-hidden="true" /></a>}
+                  <div className="dialog-schedule">
+                    <div className="section-heading compact">
+                      <div><p className="eyebrow">Calendario / Prenotazioni · {currentAreaLabel}</p><h3>Spettacoli in {currentAreaLabel} <span className="heading-count">{displayedModalScreenings.length}</span></h3></div>
+                      {hasFilteredScreenings && (
+                        <div className="dialog-schedule-toggle" role="group" aria-label="Ambito proiezioni nel calendario">
+                          <button type="button" aria-pressed={!showAllModalScreenings} onClick={() => setShowAllModalScreenings(false)}>Filtri attivi ({selectedMovie.filteredScreenings!.length})</button>
+                          <button type="button" aria-pressed={showAllModalScreenings} onClick={() => setShowAllModalScreenings(true)}>Tutte in {currentAreaLabel} ({areaScreenings.length})</button>
+                        </div>
+                      )}
+                    </div>
+                    {displayedModalScreenings.length === 0 ? (
+                      <div className="empty-state">
+                        <p>Nessuna proiezione in programma in {currentAreaLabel} nei prossimi {MAX_DAYS_AHEAD} giorni.</p>
+                      </div>
+                    ) : (
+                      Array.from(new Set(displayedModalScreenings.map((s) => s.city))).map((city) => {
+                        const cityScreenings = displayedModalScreenings.filter((s) => s.city === city);
+                        return <section key={city} className="dialog-city-group"><h4>{city} <span>{cityScreenings.length} {cityScreenings.length === 1 ? 'proiezione' : 'proiezioni'}</span></h4>{cityScreenings.map((s) => {
+                          const cinema = cinemaMap.get(s.cinemaId);
+                          const bookingHref = getSafeExternalUrl(s.bookingUrl, cinema?.website);
+                          return <div className="dialog-show" key={s.id}>
+                            <div><strong>{formatDateLabel(s.date)} · {s.time}</strong><p>{cinema?.name || s.cinemaName || s.cinemaId} · {s.hall}</p>{(s.isOriginalLanguage || s.specialEvent) && <small>{s.isOriginalLanguage ? 'V.O.S. ' : ''}{s.specialEvent}</small>}</div>
+                            {bookingHref ? (
+                              <a href={bookingHref} target="_blank" rel="noopener noreferrer" className="ticket-link">Biglietti <ExternalLink size={14} aria-hidden="true" /></a>
+                            ) : (
+                              <span className="ticket-link is-disabled">Sito non disp.</span>
+                            )}
+                          </div>;
+                        })}</section>;
+                      })
+                    )}
+                  </div>
                 </div>
               </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
-      <nav className="bottom-nav" aria-label="Navigazione mobile">
-        <button type="button" aria-current={activeTab === 'discover' ? 'page' : undefined} onClick={() => setActiveTab('discover')}><Film size={19} aria-hidden="true" /><span>Film</span></button>
-        <button type="button" aria-current={activeTab === 'authors' ? 'page' : undefined} onClick={() => setActiveTab('authors')}><UserCheck size={19} aria-hidden="true" /><span>Autori</span></button>
-        <button type="button" aria-current={activeTab === 'cinemas' ? 'page' : undefined} onClick={() => setActiveTab('cinemas')}><Building2 size={19} aria-hidden="true" /><span>Sale</span></button>
-        <button type="button" aria-current={activeTab === 'saved' ? 'page' : undefined} onClick={() => setActiveTab('saved')}><Bookmark size={19} aria-hidden="true" /><span>Agenda <span className="nav-count">{savedMovieIds.length}</span></span></button>
-      </nav>
+      {selectedRegion && (
+        <nav className="bottom-nav" aria-label="Navigazione mobile">
+          <button type="button" aria-current={activeTab === 'discover' ? 'page' : undefined} onClick={() => handleTabChange('discover')}><Film size={19} aria-hidden="true" /><span>Film</span></button>
+          <button type="button" aria-current={activeTab === 'authors' ? 'page' : undefined} onClick={() => handleTabChange('authors')}><UserCheck size={19} aria-hidden="true" /><span>Autori</span></button>
+          <button type="button" aria-current={activeTab === 'cinemas' ? 'page' : undefined} onClick={() => handleTabChange('cinemas')}><Building2 size={19} aria-hidden="true" /><span>Sale</span></button>
+          <button type="button" aria-current={activeTab === 'saved' ? 'page' : undefined} onClick={() => handleTabChange('saved')}><Bookmark size={19} aria-hidden="true" /><span>Agenda <span className="nav-count">{savedMovies.length}</span></span></button>
+        </nav>
+      )}
     </div>
   );
 }
