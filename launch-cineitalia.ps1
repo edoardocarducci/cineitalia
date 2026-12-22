@@ -5,7 +5,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 
-$projectDir = 'C:\Users\edoar\github\torino-cinema'
+$projectDir = $PSScriptRoot
 $url = 'http://localhost:4173'
 $healthUrl = 'http://127.0.0.1:4173/api/palinsesto'
 
@@ -30,8 +30,22 @@ if (-not (Test-ServerReady)) {
     throw 'Node.js non trovato nel sistema.'
   }
 
-  $outLog = Join-Path $env:TEMP 'cineitalia-server.out.log'
-  $errLog = Join-Path $env:TEMP 'cineitalia-server.err.log'
+  if (-not (Test-Path (Join-Path $projectDir 'dist\index.html'))) {
+    $npmCmd = Get-Command npm.cmd -ErrorAction SilentlyContinue
+    if (-not $npmCmd) { $npmCmd = Get-Command npm -ErrorAction SilentlyContinue }
+    if ($npmCmd) {
+      Push-Location $projectDir
+      try {
+        & $npmCmd.Source run build | Out-Null
+      } finally {
+        Pop-Location
+      }
+    }
+  }
+
+  $logDir = if (Test-Path 'D:\Temp') { 'D:\Temp' } else { $env:TEMP }
+  $outLog = Join-Path $logDir 'cineitalia-server.out.log'
+  $errLog = Join-Path $logDir 'cineitalia-server.err.log'
 
   Start-Process -FilePath $nodeExe `
     -ArgumentList 'server.mjs' `

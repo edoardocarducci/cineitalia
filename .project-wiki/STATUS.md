@@ -1,27 +1,28 @@
 # Project Status
 
-Last updated: 2026-12-16
+Last updated: 2026-12-22
 
 ## Current delivery
 
 - Bug-fix and reliability pass applied across `vite.config.ts`, `server.mjs`, `src/App.tsx`, and `src/index.css` while preserving the warm-paper/ink/vermilion editorial design system and four-tab navigation.
 - Fixed Windows junction production build error in `vite.config.ts` (`root` resolved via `fs.realpathSync`) and added dev `/api` proxy to `http://localhost:4173`.
-- Hardened `server.mjs` with static path traversal protection (`403`/`400`), missing-build/file error handling, `Cache-Control: no-store` on `/api/*`, `inFlightRefresh` concurrency guard, and full `data` payload on `POST /api/refresh`.
-- Fixed `src/App.tsx` runtime and UX bugs: dynamic `Oggi` / `Domani` / year-aware date formatting (replacing hardcoded October 2026 `DATE_LABELS`), `handleLiveRefresh` payload validation + fallback + dismissible status banner, auto-reset of stale dependent filters on territory change, neighborhood (`Quartiere / zona`) filter selector, filter-consistent `spotlightMovies`, filtered `V.O.S.` and `isRestored` matching, accurate `savedMovies` and `filteredCinemas` counts/empty states, safe external URL guards on booking/cinema/trailer links, modal scroll lock, modal schedule filter toggle (`Filtri attivi` vs `Tutti in Italia`), normalized co-director follow toggling, and top scroll reset on tab change.
-- Verification after code edits: `.\node_modules\.bin\tsc --noEmit` passed (exit 0), `npm run build` passed (exit 0), and live `server.mjs` checks on port 4199 verified `GET /` (200), `GET /mobile` (200), `GET /api/palinsesto` (200, `Cache-Control: no-store`, 152 movies, 319 cinemas), traversal blocks (`403`), and malformed URI (`400`).
+- Hardened `server.mjs` with static path traversal protection (`403`/`400`), missing-build/file error handling, `Cache-Control: no-store` on `/api/*`, `inFlightRefresh` concurrency guard, full `data` payload on `POST /api/refresh`, and CORS restricted to `localhost`/loopback/private LAN origins (replacing wildcard `*`).
+- Made Windows launchers (`launch-cineitalia.ps1`, `launch-cineitalia.vbs`, `launch-cinetorino.vbs`) portable via script-relative paths (`$PSScriptRoot` / `WScript.ScriptFullName`), automatic `npm run build` fallback when `dist/index.html` is absent, and `D:\Temp` log fallback.
+- Refreshed bundled schedules via `npm run scrape` on 2026-12-22 (20 regions, 139 cities, 324 cinemas, 229 movies, 20,414 screenings covering `2026-12-22` to `2027-01-01`).
+- Verification on 2026-12-22: `npx tsc --noEmit` (exit 0), `npm run build` (exit 0), live `server.mjs` check on port 4199 confirmed `GET /` (200), `GET /api/status` (200, `isStale: false`), `GET /api/palinsesto` (200, `Cache-Control: no-store`, 229 movies, 324 cinemas), localhost CORS allowed vs external origin blocked, and path traversal blocked (`403`).
 
 ## Project memory
 
-Canonical schema 1.6.1 initialized and semantically populated. [Initial scan](./implementation/scans/scan-20261017.md) records the historical baseline; subsequent updates record the integrated editorial design and the 2026-12-16 bug-fix pass.
+Canonical schema 1.6.1 initialized and semantically populated. [Initial scan](./implementation/scans/scan-20261017.md) records the historical baseline; subsequent updates record the integrated editorial design, the 2026-12-16 bug-fix pass, and the 2026-12-22 release hardening pass.
 
 ## Open alerts and questions
 
-- [ALERT-20261017-001](./alerts/ALERT-20261017-001.md) (refresh response mismatch): resolved in `server.mjs` and `src/App.tsx` (`POST /api/refresh` live execution remains unverified against external sites).
-- [ALERT-20261017-002](./alerts/ALERT-20261017-002.md) (screening provenance/generated dates): still open.
-- [OQ-001](./requirements/open-questions.md#oq-001), refresh contract: resolved in implementation by returning `data` alongside summary fields and validating/falling back on the client (wiki question record pending sync).
-- [OQ-002](./requirements/open-questions.md#oq-002), accessibility acceptance: partially resolved by keyboard/label/touch improvements and browser checks; screen-reader/contrast certification still unavailable.
-- [OQ-003](./requirements/open-questions.md#oq-003), verified schedules: still open.
+- [ALERT-20261017-001](./alerts/ALERT-20261017-001.md) (refresh response mismatch): resolved in `server.mjs` and `src/App.tsx`.
+- [ALERT-20261017-002](./alerts/ALERT-20261017-002.md) (screening provenance/fallback regional dates): still open; documented transparently in `README.md`.
+- [OQ-001](./requirements/open-questions.md#oq-001), refresh contract: resolved in implementation.
+- [OQ-002](./requirements/open-questions.md#oq-002), accessibility acceptance: partially resolved by keyboard/label/touch improvements; formal screen-reader/WCAG certification still unavailable.
+- [OQ-003](./requirements/open-questions.md#oq-003), verified schedules for non-metropolitan venues: still open.
 
 ## Remaining limits
 
-No live scraping (`POST /api/refresh` or `npm run scrape`), browser E2E run on the updated UI, physical-device test, or formal WCAG/screen-reader certification was executed in this pass. Security review of `Access-Control-Allow-Origin: *` and bundled dataset provenance (`ALERT-20261017-002`) remain open.
+Browser E2E run on the updated UI, physical-device test, and formal WCAG/screen-reader certification remain pending. Bundled regional fallback schedule provenance (`ALERT-20261017-002`) remains open and is disclosed in `README.md`.
